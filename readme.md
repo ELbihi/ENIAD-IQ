@@ -29,14 +29,6 @@ Ce système permet de :
 
 ---
 
-## Prérequis système
-
-- Python 3.10+
-- Tesseract OCR 5.x (avec le pack de langue française)
-- Git
-
----
-
 ## Installation
 
 ### 1. Cloner le dépôt
@@ -62,15 +54,11 @@ pip install fastapi uvicorn sqlalchemy python-multipart aiofiles pdfplumber pyte
    https://github.com/tesseract-ocr/tessdata/raw/main/fra.traineddata
    → Copier dans `C:\Program Files\Tesseract-OCR\tessdata\`
 
-**Linux (Ubuntu/Debian) :**
+**Linux (Ubuntu/Debian) :*for u khoya ayoub*
 ```bash
 sudo apt install tesseract-ocr tesseract-ocr-fra poppler-utils
 ```
 
-**macOS :**
-```bash
-brew install tesseract tesseract-lang
-```
 
 ### 4. Configurer le chemin Tesseract (Windows uniquement)
 
