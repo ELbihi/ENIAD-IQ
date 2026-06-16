@@ -22,6 +22,10 @@ backend/ocr/models/
 backend/ocr/*.pkl
 backend/ocr/*.joblib
 
+# ML models (binary, large)
+backend/models/*.pkl
+backend/models/*.joblib
+
 # SQLite
 backend/*.db
 
