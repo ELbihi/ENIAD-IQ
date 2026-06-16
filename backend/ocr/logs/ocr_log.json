@@ -1,0 +1,26 @@
+{
+  "total_processed": 7054,
+  "stats": {
+    "ok": 7040,
+    "empty": 14,
+    "error": 0,
+    "skipped": 0
+  },
+  "by_doc_type": {
+    "attestation": 1000,
+    "compte_rendu": 1000,
+    "cours": 1052,
+    "examen": 1000,
+    "note_de_service": 1001,
+    "rapport": 1000,
+    "releve_notes": 1000,
+    "HCP": 1
+  },
+  "by_language": {
+    "fr": 7024,
+    "unknown": 15,
+    "ar": 15
+  },
+  "elapsed_seconds": 817.2,
+  "dataset_file": "ocr_output\\dataset.jsonl"
+}

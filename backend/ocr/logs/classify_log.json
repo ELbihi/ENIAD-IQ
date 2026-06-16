@@ -1,0 +1,15 @@
+{
+  "total_classified": 7040,
+  "stats": {
+    "ok": 0,
+    "error": 7040
+  },
+  "by_category": {
+    "autre": 7040
+  },
+  "by_confidence": {
+    "low": 7040
+  },
+  "elapsed_seconds": 2.5,
+  "output_file": "ocr_output\\dataset_classified.jsonl"
+}

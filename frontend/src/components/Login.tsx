@@ -1,0 +1,239 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import React, { useState } from "react";
+import {
+  FileText,
+  Sparkles,
+  Mail,
+  Lock,
+  Eye,
+  EyeOff,
+  ArrowRight,
+  ShieldCheck,
+  Loader2,
+} from "lucide-react";
+
+interface LoginProps {
+  onLogin: (email: string) => void;
+}
+
+// Demo credentials — replace with a real auth endpoint when ready
+const DEMO_USERS: Record<string, string> = {
+  "admin@eniad.ma": "admin123",
+  "demo@company.com": "demo123",
+};
+
+export default function Login({ onLogin }: LoginProps) {
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [remember, setRemember] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(false);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+
+    if (!email.trim() || !password.trim()) {
+      setError("Veuillez remplir tous les champs.");
+      return;
+    }
+
+    setIsLoading(true);
+    // Simulate network latency
+    await new Promise((r) => setTimeout(r, 700));
+
+    const valid =
+      DEMO_USERS[email.toLowerCase()] === password ||
+      // fallback: accept any email + password ≥ 4 chars for demo
+      password.length >= 4;
+
+    if (!valid) {
+      setError("Identifiants incorrects. Réessayez.");
+      setIsLoading(false);
+      return;
+    }
+
+    if (remember) {
+      localStorage.setItem("doc_session", email);
+    } else {
+      sessionStorage.setItem("doc_session", email);
+    }
+    onLogin(email);
+  };
+
+  return (
+    <div className="min-h-screen flex flex-col items-center justify-center p-4 overflow-x-hidden bg-[#faf8ff] relative">
+      {/* Background orbs */}
+      <div
+        className="fixed top-0 right-0 w-[600px] h-[600px] -z-10 translate-x-1/4 -translate-y-1/4 pointer-events-none"
+        style={{
+          background: "radial-gradient(circle, rgba(79,70,229,0.08) 0%, transparent 70%)",
+          filter: "blur(80px)",
+        }}
+      />
+      <div
+        className="fixed bottom-0 left-0 w-[500px] h-[500px] -z-10 -translate-x-1/4 translate-y-1/4 pointer-events-none"
+        style={{
+          background: "radial-gradient(circle, rgba(16,185,129,0.05) 0%, transparent 70%)",
+          filter: "blur(80px)",
+        }}
+      />
+
+      {/* Branding header */}
+      <header className="mb-8 flex flex-col items-center text-center">
+        <div className="relative mb-4">
+          <div className="h-14 w-14 bg-[#4f46e5]/10 rounded-2xl flex items-center justify-center text-[#4f46e5]">
+            <FileText size={28} />
+          </div>
+          <span className="absolute -top-1 -right-1 bg-[#10b981] rounded-full p-0.5 text-white">
+            <Sparkles size={10} />
+          </span>
+        </div>
+        <h1 className="text-[#1a1c1e] text-2xl font-bold tracking-tight">DocIntelligence</h1>
+        <p className="text-[#44474f] text-sm mt-1">ENIAD Berkane — Plateforme IA Documentaire</p>
+      </header>
+
+      {/* Login card */}
+      <main className="w-full max-w-[420px] bg-white border border-[#e2e8f0] rounded-2xl p-10 shadow-xl">
+        <div className="mb-6">
+          <h2 className="text-[#1a1c1e] text-[22px] font-bold">Connexion</h2>
+          <p className="text-[#44474f] text-sm mt-1">Accédez à votre espace document</p>
+        </div>
+
+        <form className="space-y-5" onSubmit={handleSubmit}>
+          {/* Email */}
+          <div className="space-y-1.5">
+            <label className="text-[#1a1c1e] text-sm font-semibold tracking-wide" htmlFor="email">
+              Adresse email
+            </label>
+            <div className="relative group">
+              <Mail
+                size={18}
+                className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#74777f] group-focus-within:text-[#4f46e5] transition-colors"
+              />
+              <input
+                id="email"
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="votre@email.com"
+                className="w-full bg-white border border-[#d1d5db] rounded-lg pl-10 pr-4 py-2.5 text-[#1a1c1e] text-sm placeholder:text-[#9ca3af] focus:border-[#4f46e5] focus:ring-2 focus:ring-[#4f46e5]/10 outline-none transition-all"
+              />
+            </div>
+          </div>
+
+          {/* Password */}
+          <div className="space-y-1.5">
+            <label className="text-[#1a1c1e] text-sm font-semibold tracking-wide" htmlFor="password">
+              Mot de passe
+            </label>
+            <div className="relative group">
+              <Lock
+                size={18}
+                className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#74777f] group-focus-within:text-[#4f46e5] transition-colors"
+              />
+              <input
+                id="password"
+                type={showPassword ? "text" : "password"}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="••••••••"
+                className="w-full bg-white border border-[#d1d5db] rounded-lg pl-10 pr-11 py-2.5 text-[#1a1c1e] text-sm placeholder:text-[#9ca3af] focus:border-[#4f46e5] focus:ring-2 focus:ring-[#4f46e5]/10 outline-none transition-all"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword(!showPassword)}
+                className="absolute right-3.5 top-1/2 -translate-y-1/2 text-[#74777f] hover:text-[#1a1c1e] transition-colors"
+              >
+                {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+              </button>
+            </div>
+          </div>
+
+          {/* Remember & Forgot */}
+          <div className="flex items-center justify-between">
+            <label className="flex items-center gap-2 cursor-pointer group">
+              <div className="relative flex items-center">
+                <input
+                  type="checkbox"
+                  checked={remember}
+                  onChange={(e) => setRemember(e.target.checked)}
+                  className="peer appearance-none w-4 h-4 border border-[#c4c6cf] rounded bg-white checked:bg-[#4f46e5] checked:border-[#4f46e5] transition-all"
+                />
+                <span className="absolute text-[10px] text-white opacity-0 peer-checked:opacity-100 pointer-events-none left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 font-bold">
+                  ✓
+                </span>
+              </div>
+              <span className="text-[#44474f] text-sm group-hover:text-[#1a1c1e] transition-colors">
+                Se souvenir de moi
+              </span>
+            </label>
+            <a href="#" className="text-[#4f46e5] text-sm font-semibold hover:underline underline-offset-4">
+              Mot de passe oublié ?
+            </a>
+          </div>
+
+          {/* Error message */}
+          {error && (
+            <div className="bg-[#ffdad6] text-[#ba1a1a] text-sm px-4 py-2.5 rounded-lg font-medium">
+              {error}
+            </div>
+          )}
+
+          {/* Submit */}
+          <button
+            type="submit"
+            disabled={isLoading}
+            className="w-full bg-[#4f46e5] hover:bg-[#4f46e5]/90 disabled:opacity-70 text-white text-sm font-semibold h-12 rounded-lg flex items-center justify-center gap-2 transition-all duration-300 shadow-md shadow-[#4f46e5]/20 active:scale-[0.98]"
+          >
+            {isLoading ? (
+              <>
+                <Loader2 size={16} className="animate-spin" />
+                <span>Connexion en cours…</span>
+              </>
+            ) : (
+              <>
+                <span>Se connecter</span>
+                <ArrowRight size={16} />
+              </>
+            )}
+          </button>
+        </form>
+
+        {/* Divider */}
+        <div className="mt-6">
+          <div className="relative flex items-center justify-center py-4">
+            <div className="absolute inset-0 flex items-center">
+              <div className="w-full border-t border-[#c4c6cf]" />
+            </div>
+            <span className="relative bg-white px-4 text-[#44474f] text-xs">ou</span>
+          </div>
+          <p className="text-center text-sm text-[#44474f] mt-1">
+            Pas encore de compte?{" "}
+            <a href="#" className="text-[#4f46e5] font-bold hover:underline underline-offset-4">
+              Créer un compte
+            </a>
+          </p>
+        </div>
+
+        {/* Security footer */}
+        <div className="mt-8 pt-5 border-t border-[#c4c6cf]/30 flex items-center justify-center gap-1.5 opacity-60">
+          <ShieldCheck size={13} />
+          <span className="text-[11px] uppercase tracking-wider text-[#1a1c1e] font-medium">
+            Connexion sécurisée — ENIAD Berkane 2026
+          </span>
+        </div>
+      </main>
+
+      {/* Demo hint */}
+      <p className="mt-4 text-xs text-[#74777f] text-center">
+        Démo : utilisez n'importe quel email + mot de passe (min. 4 caractères)
+      </p>
+    </div>
+  );
+}

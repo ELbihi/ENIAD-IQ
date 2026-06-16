@@ -1,0 +1,8 @@
+{
+  "name": "DocIntelligence",
+  "description": "Enterprise AI Document Platform for document processing, OCR, classification, and Named Entity Recognition (NER).",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
