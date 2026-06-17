@@ -34,4 +34,5 @@ aiofiles==23.2.1
 
 # ── Vector database ────────────────────────────
 chromadb>=1.5.0
-sentence-transformers>=3.0.0
+# NOTE: sentence-transformers is NOT required — ChromaDB's built-in
+# ONNXMiniLM-L6-v2 embedding function is used instead (no PyTorch needed).
