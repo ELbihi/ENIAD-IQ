@@ -12,7 +12,7 @@ build/
 
 # Uploads & storage
 backend/uploads/
-backend/chroma/
+# backend/chroma/
 backend/backfill_chroma.py
 
 # Generated / training data
