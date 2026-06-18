@@ -62,18 +62,46 @@ ROMAN_NUMERALS = {
 }
 JUNK_TOKENS = {"réf", "n°", "tél", "fax", "art", "page", "domaine"}
 
+# Generic section-heading nouns that spaCy sometimes tags as ORG/MISC —
+# they describe document structure, not real entities.
+SECTION_WORDS = {
+    "introduction", "conclusion", "recommandations", "résultats",
+    "indicateurs", "résumé", "sommaire", "bilan", "perspectives",
+    "difficultés", "annexe", "annexes", "observations", "remarques",
+    "activités réalisées", "activités",
+}
+
 # "V. Recommandations" → "Recommandations" — strips a leading Roman-numeral
 # list marker (e.g. "I.", "IV.") that spaCy glues onto the entity that follows it.
 LEADING_NUMERAL_RE = re.compile(r"^[IVXLCDM]{1,4}\.\s*")
+
+# ── Date patterns (spaCy's fr_core_news_md frequently misses numeric dates) ──
+DATE_PATTERNS = [
+    re.compile(r"\b\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}\b"),
+    re.compile(
+        r"\b\d{1,2}\s+(?:janvier|février|mars|avril|mai|juin|juillet|"
+        r"août|septembre|octobre|novembre|décembre)\s+\d{4}\b",
+        re.IGNORECASE,
+    ),
+]
 
 
 def _is_junk(text: str) -> bool:
     stripped = text.strip(" .:°")
     if stripped.upper() in ROMAN_NUMERALS:
         return True
-    if stripped.lower() in JUNK_TOKENS:
+    if stripped.lower() in JUNK_TOKENS or stripped.lower() in SECTION_WORDS:
         return True
     return False
+
+
+def find_dates(text: str) -> list[dict]:
+    """Regex-based date detection as a fallback for the spaCy model's gaps."""
+    found = []
+    for pattern in DATE_PATTERNS:
+        for m in pattern.finditer(text):
+            found.append({"text": m.group(), "label": "DATE", "start": m.start(), "end": m.end()})
+    return found
 
 
 # ─── Nettoyage texte OCR ───────────────────────────────────────────────────────
@@ -156,6 +184,18 @@ def extract_entities(text: str) -> dict:
             if len(t) < 2 or t.isdigit() or _is_junk(t):
                 continue
             raw.append({"text": t, "label": label, "start": line_start, "end": line_end})
+
+    # Compléter avec les dates trouvées par regex (le modèle spaCy en rate
+    # beaucoup, notamment au format jj/mm/aaaa), en évitant les doublons
+    # avec une entité déjà détectée sur la même zone de texte.
+    for date_ent in find_dates(clean):
+        overlaps = any(
+            date_ent["start"] < e["end"] and date_ent["end"] > e["start"]
+            for e in raw
+        )
+        if not overlaps:
+            raw.append(date_ent)
+    raw.sort(key=lambda e: e["start"])
 
     # Fusionner adjacentes + dédupliquer
     merged = merge_adjacent(raw, clean)
