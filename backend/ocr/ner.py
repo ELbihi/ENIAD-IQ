@@ -55,6 +55,26 @@ LABEL_MAP = {
 
 IGNORED_LABELS = {"CARDINAL", "ORDINAL", "PERCENT", "MONEY", "QUANTITY", "NORP"}
 
+# Section-header / abbreviation artifacts that spaCy occasionally tags as
+# entities (Roman numeral list markers, common French doc abbreviations).
+ROMAN_NUMERALS = {
+    "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII",
+}
+JUNK_TOKENS = {"réf", "n°", "tél", "fax", "art", "page", "domaine"}
+
+# "V. Recommandations" → "Recommandations" — strips a leading Roman-numeral
+# list marker (e.g. "I.", "IV.") that spaCy glues onto the entity that follows it.
+LEADING_NUMERAL_RE = re.compile(r"^[IVXLCDM]{1,4}\.\s*")
+
+
+def _is_junk(text: str) -> bool:
+    stripped = text.strip(" .:°")
+    if stripped.upper() in ROMAN_NUMERALS:
+        return True
+    if stripped.lower() in JUNK_TOKENS:
+        return True
+    return False
+
 
 # ─── Nettoyage texte OCR ───────────────────────────────────────────────────────
 
@@ -68,16 +88,19 @@ def preprocess_text(text: str, max_chars: int = 50_000) -> str:
 
 # ─── Fusion entités adjacentes ─────────────────────────────────────────────────
 
-def merge_adjacent(entities: list[dict]) -> list[dict]:
+def merge_adjacent(entities: list[dict], source: str) -> list[dict]:
     """
     "Mohamed" (PERSON) + "Alami" (PERSON) → "Mohamed Alami" (PERSON)
+    Never merges across a line break — that would glue unrelated text
+    (e.g. a heading) onto the previous entity.
     """
     if not entities:
         return []
     merged = [entities[0].copy()]
     for ent in entities[1:]:
         prev = merged[-1]
-        if ent["label"] == prev["label"] and ent["start"] - prev["end"] <= 1:
+        gap = source[prev["end"]:ent["start"]]
+        if ent["label"] == prev["label"] and len(gap) <= 1 and "\n" not in gap:
             prev["text"] = prev["text"] + " " + ent["text"]
             prev["end"]  = ent["end"]
         else:
@@ -113,13 +136,29 @@ def extract_entities(text: str) -> dict:
         label = LABEL_MAP.get(ent.label_)
         if label is None:
             continue
-        t = ent.text.strip()
-        if len(t) < 2 or t.isdigit():
-            continue
-        raw.append({"text": t, "label": label, "start": ent.start_char, "end": ent.end_char})
+
+        # spaCy sometimes returns a span crossing a newline (e.g. a section
+        # heading glued to the previous line's entity) — split on "\n" so
+        # each line is evaluated as its own candidate instead of merging
+        # unrelated text together.
+        offset = 0
+        for line in ent.text.split("\n"):
+            line_start = ent.start_char + offset
+            line_end = line_start + len(line)
+            offset += len(line) + 1
+
+            t = line.strip()
+            stripped_prefix = LEADING_NUMERAL_RE.match(t)
+            if stripped_prefix:
+                line_start += stripped_prefix.end()
+                t = t[stripped_prefix.end():]
+
+            if len(t) < 2 or t.isdigit() or _is_junk(t):
+                continue
+            raw.append({"text": t, "label": label, "start": line_start, "end": line_end})
 
     # Fusionner adjacentes + dédupliquer
-    merged = merge_adjacent(raw)
+    merged = merge_adjacent(raw, clean)
     seen, unique = set(), []
     for e in merged:
         key = (e["text"].lower(), e["label"])
