@@ -2,11 +2,7 @@
 vector_store.py — ChromaDB wrapper for semantic search & duplicate detection.
 
 Storage  : backend/chroma/  (persistent, never replaces SQLite)
-Embedding: intfloat/multilingual-e5-small, run via ONNXRuntime (no PyTorch needed).
-           Chosen over the default MiniLM (English-only) so OCR/NER text in
-           French embeds correctly. Embeddings are computed manually (not via
-           Chroma's auto embedding_function) so the e5 "query: " / "passage: "
-           prefix convention can be applied correctly on each side.
+Embedding: chromadb.utils.embedding_functions.ONNXMiniLM_L6_V2 (no PyTorch needed)
 Collection: "documents"
 """
 
@@ -14,82 +10,43 @@ import os
 import logging
 from pathlib import Path
 
-import numpy as np
-
 log = logging.getLogger(__name__)
 
 # ── Paths ─────────────────────────────────────────────────────────────────────
 CHROMA_DIR = str(Path(__file__).parent / "chroma")
 COLLECTION_NAME = "documents"
 
-E5_REPO = "Xenova/multilingual-e5-small"
-E5_MODEL_FILE = "onnx/model_quantized.onnx"
-E5_TOKENIZER_FILE = "tokenizer.json"
-E5_MAX_LENGTH = 512
-
 # ── Lazy globals (initialised once on first use) ───────────────────────────────
 _client = None
 _collection = None
-_session = None     # onnxruntime InferenceSession
-_tokenizer = None   # tokenizers.Tokenizer
+_ef = None          # embedding function
 
 
 def _init():
-    """Initialise ChromaDB client + collection + the e5 ONNX model (idempotent)."""
-    global _client, _collection, _session, _tokenizer
+    """Initialise ChromaDB client + collection + embedding function (idempotent)."""
+    global _client, _collection, _ef
     if _collection is not None:
         return
 
     try:
         import chromadb
-        from huggingface_hub import hf_hub_download
-        import onnxruntime as ort
-        from tokenizers import Tokenizer
+        from chromadb.utils.embedding_functions import ONNXMiniLM_L6_V2
 
         os.makedirs(CHROMA_DIR, exist_ok=True)
 
-        model_path = hf_hub_download(E5_REPO, E5_MODEL_FILE)
-        tokenizer_path = hf_hub_download(E5_REPO, E5_TOKENIZER_FILE)
-
-        _session = ort.InferenceSession(model_path, providers=["CPUExecutionProvider"])
-        _tokenizer = Tokenizer.from_file(tokenizer_path)
-        _tokenizer.enable_padding()
-        _tokenizer.enable_truncation(max_length=E5_MAX_LENGTH)
-
+        _ef = ONNXMiniLM_L6_V2()
         _client = chromadb.PersistentClient(path=CHROMA_DIR)
         _collection = _client.get_or_create_collection(
             name=COLLECTION_NAME,
+            embedding_function=_ef,
             metadata={"hnsw:space": "cosine"},
         )
         log.info(
-            "[ChromaDB] Ready (multilingual-e5-small) — %d document(s) indexed.",
-            _collection.count(),
+            "[ChromaDB] Ready — %d document(s) indexed.", _collection.count()
         )
     except Exception as exc:
         log.error("[ChromaDB] Init failed: %s", exc)
         _collection = None
-
-
-def _embed(texts: list[str], prefix: str) -> list[list[float]]:
-    """Embed texts with the e5 model. prefix must be 'query: ' or 'passage: '."""
-    encs = _tokenizer.encode_batch([f"{prefix}{t}" for t in texts])
-    input_ids = np.array([e.ids for e in encs], dtype=np.int64)
-    attention_mask = np.array([e.attention_mask for e in encs], dtype=np.int64)
-    token_type_ids = np.zeros_like(input_ids)
-
-    last_hidden = _session.run(
-        None,
-        {
-            "input_ids": input_ids,
-            "attention_mask": attention_mask,
-            "token_type_ids": token_type_ids,
-        },
-    )[0]
-
-    mask = attention_mask[..., None].astype(np.float32)
-    pooled = (last_hidden * mask).sum(axis=1) / mask.sum(axis=1)
-    normalized = pooled / np.linalg.norm(pooled, axis=1, keepdims=True)
-    return normalized.tolist()
 
 
 # ── Public API ────────────────────────────────────────────────────────────────
@@ -102,13 +59,10 @@ def add_document(doc_id: str, text: str, metadata: dict) -> bool:
         _init()
         if _collection is None:
             return False
-        snippet = text[:10_000]   # cap at 10k chars to save memory
-        embedding = _embed([snippet], prefix="passage: ")[0]
         # Upsert — safe to call multiple times for the same doc_id
         _collection.upsert(
             ids=[doc_id],
-            embeddings=[embedding],
-            documents=[snippet],
+            documents=[text[:10_000]],   # cap at 10k chars to save memory
             metadatas=[{k: str(v) for k, v in metadata.items()}],
         )
         log.info("[ChromaDB] Indexed doc %s.", doc_id)
@@ -130,9 +84,8 @@ def search_documents(query: str, n_results: int = 5) -> list[dict]:
         if _collection is None or _collection.count() == 0:
             return []
         n = min(n_results, _collection.count())
-        query_embedding = _embed([query], prefix="query: ")[0]
         results = _collection.query(
-            query_embeddings=[query_embedding],
+            query_texts=[query],
             n_results=n,
             include=["documents", "metadatas", "distances"],
         )
@@ -175,9 +128,8 @@ def find_duplicates(doc_id: str, threshold: float = 0.90) -> list[dict]:
         src_text = src["documents"][0]
 
         n = min(_collection.count(), 20)
-        src_embedding = _embed([src_text], prefix="passage: ")[0]
         results = _collection.query(
-            query_embeddings=[src_embedding],
+            query_texts=[src_text],
             n_results=n,
             include=["distances"],
         )
@@ -209,9 +161,8 @@ def find_similar(doc_id: str, n_results: int = 5) -> list[dict]:
         src_text = src["documents"][0]
 
         n = min(n_results + 1, _collection.count())   # +1 because we'll drop self
-        src_embedding = _embed([src_text], prefix="passage: ")[0]
         results = _collection.query(
-            query_embeddings=[src_embedding],
+            query_texts=[src_text],
             n_results=n,
             include=["distances"],
         )
