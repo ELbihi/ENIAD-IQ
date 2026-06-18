@@ -34,5 +34,10 @@ aiofiles==23.2.1
 
 # ── Vector database ────────────────────────────
 chromadb>=1.5.0
-# NOTE: sentence-transformers is NOT required — ChromaDB's built-in
-# ONNXMiniLM-L6-v2 embedding function is used instead (no PyTorch needed).
+onnxruntime
+tokenizers
+huggingface_hub
+# NOTE: sentence-transformers is NOT required. Embeddings use
+# intfloat/multilingual-e5-small (French-capable) run directly via
+# ONNXRuntime — no PyTorch needed. Model is auto-downloaded from the
+# HF Hub on first run and cached locally.
