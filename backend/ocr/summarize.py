@@ -256,6 +256,7 @@ def _load_mt5():
     _mt5_device    = "cuda" if torch.cuda.is_available() else "cpu"
     _mt5_tokenizer = AutoTokenizer.from_pretrained(MT5_MODEL_NAME)
     _mt5_model     = AutoModelForSeq2SeqLM.from_pretrained(MT5_MODEL_NAME).to(_mt5_device)
+    assert _mt5_tokenizer is not None and _mt5_model is not None
     return _mt5_tokenizer, _mt5_model, _mt5_device
 
 
@@ -264,6 +265,7 @@ def _summarize_mt5(text: str, n_sentences: int = 3, doc_type: str = "autre") -> 
     import torch
 
     tokenizer, model, device = _load_mt5()
+    assert tokenizer is not None and model is not None
     config = DOC_TYPE_CONFIG.get(doc_type, DEFAULT_CONFIG)
 
     cleaned   = clean_text(text[:20_000])
