@@ -15,9 +15,10 @@ const app = express();
 const PORT = 3000;
 const BACKEND_URL = process.env.BACKEND_URL || "http://localhost:8000";
 
-app.use(express.json({ limit: "25mb" }));
-
-// Proxy all /api/* requests to the FastAPI backend (strips /api prefix)
+// Proxy all /api/* requests to the FastAPI backend (strips /api prefix).
+// Mounted BEFORE express.json() — otherwise the JSON body parser would
+// consume the request stream and the proxy would forward an empty body,
+// hanging POST requests like /api/chatbot/ask indefinitely.
 app.use(
   "/api",
   createProxyMiddleware({
@@ -32,6 +33,8 @@ app.use(
     },
   })
 );
+
+app.use(express.json({ limit: "25mb" }));
 
 // Vite Middleware integration for development and static serving in production
 async function startServer() {

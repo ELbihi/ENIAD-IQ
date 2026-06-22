@@ -95,13 +95,149 @@ def _is_junk(text: str) -> bool:
     return False
 
 
+DATE_PATTERNS_EXTRA = [
+    re.compile(r"\b\d{2}/\d{2}/\d{4}\b"),
+    re.compile(r"\b\d{4}-\d{4}\b"),
+]
+
+REF_PATTERNS = [
+    re.compile(r"N°\s*\d+/\d{4}"),
+    re.compile(r"Réf\.?\s*:?\s*N°?\s*\d+(?:/\d{4})?"),
+]
+
+# Pure Roman-numeral list marker optionally followed by a short trailing
+# word fragment (e.g. "I.", "IV. Intro") — not a real entity.
+ROMAN_HEADING_RE = re.compile(r"^[IVXivx]+\.?\s*\w{0,10}$")
+
+PERCENT_RE = re.compile(r"^\d+(?:[.,]\d+)?\s*%$")
+
+# Fully upper-case word (len > 2), letters only (accented French included).
+UPPER_WORD_RE = re.compile(r"\b[A-ZÀÂÄÉÈÊËÎÏÔÖÙÛÜÇ]{3,}\b")
+
+# Known Moroccan cities — spaCy frequently mislabels these as PER/MISC or
+# misses them entirely when they appear in a short letterhead-style line.
+MOROCCAN_CITIES = {
+    # Grandes villes
+    "Casablanca", "Rabat", "Fès", "Marrakech", "Tanger", "Agadir",
+    "Meknès", "Oujda", "Kénitra", "Tétouan", "Salé", "Béni Mellal",
+
+    # Villes moyennes
+    "El Jadida", "Nador", "Settat", "Khouribga", "Safi", "Mohammédia",
+    "Errachidia", "Berkane", "Taza", "Laâyoune", "Dakhla", "Guelmim",
+    "Tiznit", "Taroudant", "Ouarzazate", "Zagora", "Azilal", "Ifrane",
+    "Khénifra", "Midelt", "Larache", "Asilah", "Chefchaouen", "Al Hoceïma",
+    "Nador", "Driouch", "Jerada", "Taourirt", "Guercif", "Figuig",
+
+    # Villes de la région orientale (important pour ENIAD Berkane)
+    "Berkane", "Oujda", "Nador", "Taourirt", "Jerada", "Guercif",
+    "Driouch", "Figuig", "Bouarfa", "Ahfir", "Saidia", "Ras El Ma",
+    "Beni Drar", "Ain Beni Mathar", "Debdou", "Tendrara",
+
+    # Villes autour de Rabat / Casablanca
+    "Salé", "Temara", "Mohammédia", "Benslimane", "Berrechid",
+    "Settat", "El Jadida", "Sidi Bennour", "Azemmour",
+
+    # Villes du Nord
+    "Tanger", "Tétouan", "Larache", "Asilah", "Chefchaouen",
+    "Al Hoceïma", "Taounate", "Sidi Kacem", "Sidi Slimane",
+    "Ouezzane", "Ksar El Kébir",
+
+    # Villes du Sud
+    "Agadir", "Tiznit", "Taroudant", "Guelmim", "Sidi Ifni",
+    "Tan-Tan", "Laâyoune", "Boujdour", "Dakhla", "Aousserd",
+    "Smara", "Es-Semara",
+
+    # Villes du Centre
+    "Béni Mellal", "Azilal", "Fquih Ben Salah", "Khouribga",
+    "Oued Zem", "Khouribga", "Kasba Tadla",
+
+    # Villes du Centre-Sud
+    "Ouarzazate", "Zagora", "Tinghir", "Kelaat Mgouna",
+    "Errachidia", "Midelt", "Rich", "Goulmima",
+
+    # Villes du Centre-Nord
+    "Fès", "Meknès", "Ifrane", "Khénifra", "Taza",
+    "Sefrou", "Boulemane", "El Hajeb", "Moulay Idriss",
+
+    # Villes du Souss
+    "Agadir", "Inezgane", "Ait Melloul", "Taroudant",
+    "Tiznit", "Chtouka", "Biougra",
+
+    # Quartiers / zones connues
+    "Hay Riad", "Aïn Chock", "Aïn Sebaa", "Sidi Bernoussi",
+    "Anfa", "Maarif", "Guéliz", "Hivernage", "Médina",
+}
+
+# Org/institution keywords — used to anchor multi-word ORG spans
+# (e.g. "Université Cadi Ayyad", "Département Mathématiques") that spaCy
+# under-detects in short administrative letterheads.
+ORG_KEYWORD_RE = re.compile(
+    r"\b(Université|Ministère|Faculté|École|Institut|Académie|Département)\b"
+)
+ORG_WORD_RE = re.compile(r"\s+([A-ZÀ-ÿ][a-zà-ÿ]+)")
+
+
+def find_known_locations(text: str) -> list[dict]:
+    """Gazetteer fallback for well-known Moroccan city names."""
+    found = []
+    for city in MOROCCAN_CITIES:
+        for m in re.finditer(r"\b" + re.escape(city) + r"\b", text):
+            found.append({"text": city, "label": "LOC", "start": m.start(), "end": m.end()})
+    return found
+
+
+def find_known_orgs(text: str) -> list[dict]:
+    """
+    Gazetteer fallback anchored on institution keywords: grows the span word
+    by word (up to 3 Title-Case words) but stops before a known city name,
+    so "Université Cadi Ayyad Marrakech" yields ORG="Université Cadi Ayyad"
+    and leaves "Marrakech" for find_known_locations().
+    """
+    found = []
+    for m in ORG_KEYWORD_RE.finditer(text):
+        pos = m.end()
+        words = 0
+        while words < 3:
+            wm = ORG_WORD_RE.match(text[pos:])
+            if (
+                not wm
+                or wm.group(1) in MOROCCAN_CITIES
+                or wm.group(1).strip(".").lower() in JUNK_TOKENS
+            ):
+                break
+            pos += wm.end()
+            words += 1
+        if pos > m.end():
+            found.append({"text": text[m.start():pos], "label": "ORG", "start": m.start(), "end": pos})
+    return found
+
+
 def find_dates(text: str) -> list[dict]:
     """Regex-based date detection as a fallback for the spaCy model's gaps."""
     found = []
-    for pattern in DATE_PATTERNS:
+    for pattern in DATE_PATTERNS + DATE_PATTERNS_EXTRA:
         for m in pattern.finditer(text):
             found.append({"text": m.group(), "label": "DATE", "start": m.start(), "end": m.end()})
     return found
+
+
+def find_references(text: str) -> list[dict]:
+    """Regex-based detection of reference numbers (N°474/2025, Réf. N°123...)."""
+    found = []
+    for pattern in REF_PATTERNS:
+        for m in pattern.finditer(text):
+            found.append({"text": m.group().strip(), "label": "MISC", "start": m.start(), "end": m.end()})
+    return found
+
+
+def normalize_caps(text: str) -> str:
+    """
+    "UNIVERSITÉ CADI AYYAD" → "Université Cadi Ayyad" — spaCy's French model
+    handles Title Case far better than all-caps headers/letterheads. Mixed-case
+    words are left untouched. Word length is preserved so character offsets
+    stay valid.
+    """
+    return UPPER_WORD_RE.sub(lambda m: m.group(0).capitalize(), text)
 
 
 # ─── Nettoyage texte OCR ───────────────────────────────────────────────────────
@@ -110,7 +246,10 @@ def preprocess_text(text: str, max_chars: int = 50_000) -> str:
     text = re.sub(r'\n{3,}',   '\n\n', text)   # sauts de ligne multiples
     text = re.sub(r'[-=_]{4,}', '',    text)   # séparateurs ────
     text = re.sub(r'(?i)(page\s*\d+\s*/\s*\d+|-\s*\d+\s*-)', '', text)
+    text = re.sub(r'\s+[–—]\s+', ' ',  text)   # tirets cadratin/demi-cadratin
+    text = re.sub(r'\s+-\s+',    ' ',  text)   # tiret simple isolé
     text = re.sub(r'[ \t]{2,}', ' ',   text)
+    text = normalize_caps(text)
     return text[:max_chars].strip()
 
 
@@ -181,20 +320,37 @@ def extract_entities(text: str) -> dict:
                 line_start += stripped_prefix.end()
                 t = t[stripped_prefix.end():]
 
-            if len(t) < 2 or t.isdigit() or _is_junk(t):
+            if (
+                len(t) < 2
+                or t.isdigit()
+                or _is_junk(t)
+                or ROMAN_HEADING_RE.match(t)
+                or PERCENT_RE.match(t)
+            ):
                 continue
             raw.append({"text": t, "label": label, "start": line_start, "end": line_end})
 
-    # Compléter avec les dates trouvées par regex (le modèle spaCy en rate
-    # beaucoup, notamment au format jj/mm/aaaa), en évitant les doublons
-    # avec une entité déjà détectée sur la même zone de texte.
-    for date_ent in find_dates(clean):
+    # Compléter avec les dates et références trouvées par regex (le modèle
+    # spaCy en rate beaucoup, notamment au format jj/mm/aaaa), en évitant les
+    # doublons avec une entité déjà détectée sur la même zone de texte.
+    for extra_ent in find_dates(clean) + find_references(clean):
         overlaps = any(
-            date_ent["start"] < e["end"] and date_ent["end"] > e["start"]
+            extra_ent["start"] < e["end"] and extra_ent["end"] > e["start"]
             for e in raw
         )
         if not overlaps:
-            raw.append(date_ent)
+            raw.append(extra_ent)
+
+    # Gazetteer fallback (known orgs/cities) — overrides spaCy spans it
+    # overlaps with, since spaCy frequently mislabels these in short
+    # letterhead-style lines (e.g. "Meknès" tagged PERSON instead of LOC).
+    for gaz_ent in find_known_orgs(clean) + find_known_locations(clean):
+        raw = [
+            e for e in raw
+            if not (gaz_ent["start"] < e["end"] and gaz_ent["end"] > e["start"])
+        ]
+        raw.append(gaz_ent)
+
     raw.sort(key=lambda e: e["start"])
 
     # Fusionner adjacentes + dédupliquer

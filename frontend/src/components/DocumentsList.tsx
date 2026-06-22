@@ -3,32 +3,48 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useMemo } from "react";
-import { 
-  Search, 
-  Eye, 
-  Trash2, 
-  Download, 
-  ChevronLeft, 
-  ChevronRight, 
+import React, { useState, useMemo, useEffect } from "react";
+import { motion, AnimatePresence } from "motion/react";
+import {
+  Search,
+  Eye,
+  Trash2,
+  Download,
+  ChevronLeft,
+  ChevronRight,
   Sparkles,
   FileSpreadsheet,
   FileText,
   BadgeAlert,
+  X,
+  Folder,
+  CheckCircle2,
+  ArrowRight,
 } from "lucide-react";
-import { DocumentData, SearchResult } from "../types.js";
-import { searchDocuments } from "../services/api.js";
+import { DocumentData, SearchResult, OrganizationPlan, UserRole } from "../types.js";
+import { searchDocuments, getOrganizationPlan, applyOrganization, getFolders } from "../services/api.js";
+
+// Mirrors backend PROFESSOR_BLOCKED_TYPES (models.py) — client-side double protection.
+const PROFESSOR_BLOCKED_TYPES = new Set([
+  "decision_administrative", "contrat_convention", "appel_offres",
+  "formulaire_demande", "note_service_circulaire", "correspondance_officielle",
+  "attestation_certificat", "facture",
+]);
 
 interface DocumentsListProps {
   documents: DocumentData[];
   onViewDoc: (id: string) => void;
   onDeleteDoc: (id: string) => void;
+  isLoading?: boolean;
+  role?: UserRole;
 }
 
-export default function DocumentsList({ 
-  documents, 
-  onViewDoc, 
-  onDeleteDoc 
+export default function DocumentsList({
+  documents,
+  onViewDoc,
+  onDeleteDoc,
+  isLoading = false,
+  role = "professor",
 }: DocumentsListProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("Tous");
@@ -43,6 +59,35 @@ export default function DocumentsList({
   const [semanticError, setSemanticError] = useState<string | null>(null);
   const semanticDebounceRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  // Auto-organize workflow state
+  const [orgPlan, setOrgPlan] = useState<OrganizationPlan | null>(null);
+  const [bannerDismissed, setBannerDismissed] = useState(false);
+  const [alreadyOrganized, setAlreadyOrganized] = useState(false);
+  const [showOrgModal, setShowOrgModal] = useState(false);
+  const [isApplyingOrg, setIsApplyingOrg] = useState(false);
+  const [orgToast, setOrgToast] = useState<string | null>(null);
+
+  useEffect(() => {
+    getOrganizationPlan().then(setOrgPlan).catch(() => setOrgPlan(null));
+    getFolders().then(folders => setAlreadyOrganized(folders.length > 0)).catch(() => {});
+  }, []);
+
+  const handleApplyOrganization = async () => {
+    setIsApplyingOrg(true);
+    try {
+      const result = await applyOrganization();
+      setShowOrgModal(false);
+      setAlreadyOrganized(true);
+      setOrgToast(`${result.documents_assigned} documents organisés en ${result.folders_created} dossiers ✓`);
+      setTimeout(() => setOrgToast(null), 4000);
+    } catch (e: any) {
+      setOrgToast(e.message || "Échec de l'organisation automatique.");
+      setTimeout(() => setOrgToast(null), 4000);
+    } finally {
+      setIsApplyingOrg(false);
+    }
+  };
+
   // Derive active system categories from documents to populate dynamic filters
   const availableCategories = useMemo(() => {
     const cats = new Set<string>();
@@ -55,16 +100,19 @@ export default function DocumentsList({
   // Filter & Search logic
   const filteredDocuments = useMemo(() => {
     return documents.filter((doc) => {
-      const matchSearch = doc.name.toLowerCase().includes(searchQuery.toLowerCase()) || 
+      // Client-side double protection — server already filters blocked types for professors.
+      if (role === "professor" && PROFESSOR_BLOCKED_TYPES.has(doc.documentType)) return false;
+
+      const matchSearch = doc.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
                           doc.extractedText.toLowerCase().includes(searchQuery.toLowerCase()) ||
                           doc.summary.toLowerCase().includes(searchQuery.toLowerCase());
-      
+
       const matchCategory = selectedCategory === "Tous" || doc.category === selectedCategory;
       const matchStatus = selectedStatus === "Tous" || doc.status === selectedStatus;
 
       return matchSearch && matchCategory && matchStatus;
     });
-  }, [documents, searchQuery, selectedCategory, selectedStatus]);
+  }, [documents, searchQuery, selectedCategory, selectedStatus, role]);
 
   // Pagination logic
   const totalItems = filteredDocuments.length;
@@ -136,6 +184,13 @@ export default function DocumentsList({
         </p>
       </div>
 
+      {/* Professor restriction notice */}
+      {role === "professor" && (
+        <div className="bg-[#fef3c7] text-[#92400e] border border-[#f59e0b] rounded-xl px-4 py-3 text-sm font-medium">
+          ℹ️ Certains documents administratifs sont réservés aux administrateurs.
+        </div>
+      )}
+
       {/* Semantic Search Bar */}
       <div className="bg-[#3525cd]/5 border border-[#3525cd]/20 rounded-2xl p-4 flex items-center gap-3">
         <div className="relative flex-1">
@@ -177,7 +232,10 @@ export default function DocumentsList({
               setSearchQuery(e.target.value);
               setCurrentPage(1);
             }}
-            className="w-full bg-slate-50 border border-[#eaedff] rounded-xl pl-10 pr-4 py-2.5 text-sm outline-none focus:ring-2 focus:ring-[#3525cd]/15 focus:bg-white transition-all text-[#131b2e]"
+            className="w-full bg-slate-50 border border-[#eaedff] rounded-xl pl-10 pr-4 py-2.5 text-sm outline-none focus:bg-white focus:border-[#4f46e5] transition-all duration-200 text-[#131b2e]"
+            style={{ transition: "box-shadow 0.2s ease, border-color 0.2s ease, background-color 0.2s ease" }}
+            onFocus={(e) => (e.currentTarget.style.boxShadow = "0 0 0 3px rgba(79,70,229,0.15)")}
+            onBlur={(e) => (e.currentTarget.style.boxShadow = "none")}
           />
         </div>
         {/* Class/Category Select */}
@@ -213,6 +271,40 @@ export default function DocumentsList({
           </select>
         </div>
       </div>
+
+      {/* Active filter badges */}
+      {(selectedCategory !== "Tous" || selectedStatus !== "Tous") && (
+        <div className="flex flex-wrap gap-2 -mt-2" id="active-filter-badges">
+          <AnimatePresence>
+            {selectedCategory !== "Tous" && (
+              <motion.span
+                key="cat-badge"
+                initial={{ scale: 0, opacity: 0 }}
+                animate={{ scale: [0, 1.1, 1], opacity: 1 }}
+                exit={{ scale: 0, opacity: 0 }}
+                transition={{ duration: 0.35, ease: "easeOut" }}
+                className="inline-flex items-center gap-1.5 text-xs font-bold text-[#3525cd] bg-[#3525cd]/10 px-3 py-1.5 rounded-full"
+              >
+                Catégorie : {selectedCategory}
+                <button onClick={() => setSelectedCategory("Tous")} className="hover:text-[#1e1a8a]">×</button>
+              </motion.span>
+            )}
+            {selectedStatus !== "Tous" && (
+              <motion.span
+                key="status-badge"
+                initial={{ scale: 0, opacity: 0 }}
+                animate={{ scale: [0, 1.1, 1], opacity: 1 }}
+                exit={{ scale: 0, opacity: 0 }}
+                transition={{ duration: 0.35, ease: "easeOut" }}
+                className="inline-flex items-center gap-1.5 text-xs font-bold text-[#3525cd] bg-[#3525cd]/10 px-3 py-1.5 rounded-full"
+              >
+                Statut : {selectedStatus}
+                <button onClick={() => setSelectedStatus("Tous")} className="hover:text-[#1e1a8a]">×</button>
+              </motion.span>
+            )}
+          </AnimatePresence>
+        </div>
+      )}
 
       {/* Semantic Results Panel — shown instead of table when active */}
       {semanticResults !== null && (
@@ -272,7 +364,19 @@ export default function DocumentsList({
               </tr>
             </thead>
             <tbody className="divide-y divide-[#eaedff]">
-              {paginatedDocs.length === 0 ? (
+              {isLoading ? (
+                [0, 1, 2, 3, 4].map((i) => (
+                  <tr key={i}>
+                    <td className="px-6 py-4"><div className="h-4 w-4 mx-auto rounded skeleton-shimmer" /></td>
+                    <td className="px-6 py-4"><div className="h-4 w-40 rounded skeleton-shimmer" /></td>
+                    <td className="px-6 py-4"><div className="h-5 w-20 rounded-full skeleton-shimmer" /></td>
+                    <td className="px-6 py-4"><div className="h-4 w-24 rounded skeleton-shimmer" /></td>
+                    <td className="px-6 py-4"><div className="h-4 w-24 rounded skeleton-shimmer" /></td>
+                    <td className="px-6 py-4"><div className="h-5 w-16 rounded-full skeleton-shimmer" /></td>
+                    <td className="px-6 py-4 text-right"><div className="h-6 w-6 ml-auto rounded skeleton-shimmer" /></td>
+                  </tr>
+                ))
+              ) : paginatedDocs.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="px-6 py-12 text-center text-[#464555] text-sm">
                     Aucun document ne correspond à vos filtres de recherche.
@@ -301,10 +405,13 @@ export default function DocumentsList({
                   if (doc.status === "Erreur") badgeColor = "bg-rose-50 text-rose-700 border-rose-100";
 
                   return (
-                    <tr 
-                      key={doc.id} 
+                    <motion.tr
+                      key={doc.id}
                       className="hover:bg-[#faf8ff] transition-all duration-150 group cursor-pointer"
                       onClick={() => onViewDoc(doc.id)}
+                      initial={{ opacity: 0, x: -10 }}
+                      animate={{ opacity: 1, x: 0 }}
+                      transition={{ duration: 0.25, delay: idx * 0.03 }}
                     >
                       <td className="px-6 py-4 text-xs font-mono text-[#464555] text-center">
                         {String(globalIdx).padStart(2, "0")}
@@ -317,6 +424,9 @@ export default function DocumentsList({
                           <span className="font-semibold text-[#1e293b] truncate max-w-[220px] group-hover:text-[#3525cd] transition-colors">
                             {doc.name}
                           </span>
+                          {role === "admin" && PROFESSOR_BLOCKED_TYPES.has(doc.documentType) && (
+                            <span title="Réservé aux administrateurs" className="shrink-0">🔒</span>
+                          )}
                         </div>
                       </td>
                       <td className="px-6 py-4">
@@ -361,16 +471,18 @@ export default function DocumentsList({
                             <Download size={15} />
                           </button>
                           {/* Delete Item */}
-                          <button 
+                          <motion.button
                             onClick={() => onDeleteDoc(doc.id)}
-                            className="p-2 text-slate-500 hover:bg-slate-100 hover:text-red-600 transition-all rounded-lg"
+                            className="p-2 text-slate-500 hover:bg-slate-100 hover:text-red-600 transition-colors rounded-lg"
                             title="Supprimer"
+                            whileHover={{ rotate: [0, -15, 15, -10, 10, -5, 5, 0] }}
+                            transition={{ duration: 0.6, ease: "easeInOut" }}
                           >
                             <Trash2 size={15} />
-                          </button>
+                          </motion.button>
                         </div>
                       </td>
-                    </tr>
+                    </motion.tr>
                   );
                 })
               )}
@@ -408,19 +520,151 @@ export default function DocumentsList({
 
       )} {/* end semanticResults === null */}
 
-      {/* AI Smart Advisory Card */}
-      <div className="p-6 bg-[#3525cd]/5 rounded-2xl border border-[#eaedff] flex gap-4 shadow-sm" id="ai-smart-advice-banner">
-        <span className="p-3 bg-[#3525cd]/10 rounded-xl text-[#3525cd] shrink-0 h-fit">
-          <Sparkles size={20} />
-        </span>
-        <div className="space-y-1">
-          <h4 className="font-bold text-[#1e293b] text-sm">Aperçu AI Intelligent</h4>
-          <p className="text-sm text-[#464555] leading-relaxed">
-            L'intelligence artificielle a identifié une tendance : environ 85% de vos classements de documents récents sont qualifiés de fichiers administratifs.
-            Souhaitez-vous configurer un workflow d'automatisation des dossiers d'archives ?
-          </p>
-        </div>
-      </div>
+      {/* AI Smart Advisory Card — auto-organize workflow */}
+      {!bannerDismissed && orgPlan && orgPlan.total_documents > 0 && (
+        <motion.div
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="p-6 bg-[#3525cd]/5 rounded-2xl border border-[#eaedff] flex flex-col sm:flex-row gap-4 shadow-sm"
+          id="ai-smart-advice-banner"
+        >
+          <span className="p-3 bg-[#3525cd]/10 rounded-xl text-[#3525cd] shrink-0 h-fit">
+            <Sparkles size={20} />
+          </span>
+          <div className="space-y-1 flex-1">
+            <h4 className="font-bold text-[#1e293b] text-sm">Aperçu AI Intelligent</h4>
+            {alreadyOrganized ? (
+              <button
+                onClick={() => setShowOrgModal(true)}
+                className="flex items-center gap-1.5 text-sm font-bold text-[#10b981] hover:underline"
+              >
+                <CheckCircle2 size={15} />
+                Documents organisés — Voir les dossiers
+                <ArrowRight size={14} />
+              </button>
+            ) : (
+              <>
+                <p className="text-sm text-[#464555] leading-relaxed">
+                  L'IA a détecté que {Math.round(orgPlan.dominant_percent)}% de vos documents récents sont classés « {orgPlan.dominant_categorie} ».
+                  Je peux organiser automatiquement vos documents en dossiers selon leur type détecté.
+                </p>
+                <div className="flex flex-wrap gap-3 pt-2">
+                  <button
+                    onClick={() => setShowOrgModal(true)}
+                    className="bg-[#4f46e5] hover:bg-[#3525cd] text-white text-xs font-bold px-4 py-2 rounded-xl transition-colors"
+                  >
+                    Voir le plan d'organisation
+                  </button>
+                  <button
+                    onClick={() => setBannerDismissed(true)}
+                    className="text-xs font-bold text-[#464555] hover:text-[#1e293b] px-4 py-2 rounded-xl border border-[#eaedff] hover:bg-slate-50 transition-colors"
+                  >
+                    Ignorer
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        </motion.div>
+      )}
+
+      {/* Organization plan modal */}
+      <AnimatePresence>
+        {showOrgModal && orgPlan && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[1100] bg-black/40 flex items-center justify-center p-4"
+            onClick={() => setShowOrgModal(false)}
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95, y: 12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95, y: 12 }}
+              transition={{ type: "spring", stiffness: 400, damping: 30 }}
+              onClick={(e) => e.stopPropagation()}
+              className="bg-white rounded-2xl shadow-xl w-full max-w-lg max-h-[85vh] flex flex-col overflow-hidden"
+            >
+              <div className="flex items-center justify-between px-6 py-4 border-b border-[#eaedff]">
+                <h3 className="font-bold text-[#1e293b] text-sm">Plan d'organisation automatique</h3>
+                <button
+                  onClick={() => setShowOrgModal(false)}
+                  className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+
+              <div className="px-6 py-4 overflow-y-auto flex-1 space-y-4">
+                <p className="text-sm text-[#464555]">
+                  L'IA va créer <strong>{orgPlan.total_groups}</strong> dossiers pour{" "}
+                  <strong>{orgPlan.total_documents}</strong> documents
+                </p>
+
+                {orgPlan.groups.map((group, idx) => (
+                  <motion.div
+                    key={group.folder_name}
+                    initial={{ opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.25, delay: idx * 0.05 }}
+                    className="bg-[#faf8ff] border border-[#eaedff] rounded-xl p-4 space-y-2"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="flex items-center gap-2 font-bold text-sm text-[#1e293b]">
+                        <Folder size={16} className="text-[#4f46e5]" />
+                        {group.folder_name}
+                      </span>
+                      <span className="text-xs font-bold text-[#4f46e5] bg-[#4f46e5]/10 px-2 py-0.5 rounded-full">
+                        {group.count} docs
+                      </span>
+                    </div>
+                    <ul className="text-xs text-[#464555] space-y-1 pl-1">
+                      {group.documents.slice(0, 5).map((d) => (
+                        <li key={d.id} className="truncate">• {d.filename}</li>
+                      ))}
+                      {group.documents.length > 5 && (
+                        <li className="text-slate-400">… et {group.documents.length - 5} de plus</li>
+                      )}
+                    </ul>
+                  </motion.div>
+                ))}
+              </div>
+
+              <div className="flex justify-end gap-3 px-6 py-4 border-t border-[#eaedff]">
+                <button
+                  onClick={() => setShowOrgModal(false)}
+                  className="text-xs font-bold text-[#464555] hover:text-[#1e293b] px-4 py-2.5 rounded-xl border border-[#eaedff] hover:bg-slate-50 transition-colors"
+                >
+                  Annuler
+                </button>
+                <button
+                  onClick={handleApplyOrganization}
+                  disabled={isApplyingOrg}
+                  className="flex items-center gap-1.5 bg-[#10b981] hover:bg-[#0ea972] disabled:opacity-50 text-white text-xs font-bold px-4 py-2.5 rounded-xl transition-colors"
+                >
+                  <CheckCircle2 size={14} />
+                  {isApplyingOrg ? "Application…" : "Appliquer l'organisation"}
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Success / error toast */}
+      <AnimatePresence>
+        {orgToast && (
+          <motion.div
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 20 }}
+            className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[1100] bg-[#1e293b] text-white text-sm font-semibold px-5 py-3 rounded-xl shadow-lg"
+          >
+            {orgToast}
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

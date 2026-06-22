@@ -36,3 +36,15 @@ aiofiles==23.2.1
 chromadb>=1.5.0
 # NOTE: sentence-transformers is NOT required — ChromaDB's built-in
 # ONNXMiniLM-L6-v2 embedding function is used instead (no PyTorch needed).
+
+# ── RAG Chatbot (merged from RAG_Chatbot/requirements.txt) ─────
+groq>=0.11.0
+python-dotenv==1.0.1
+
+# Embeddings: multilingual-e5-small via ONNX Runtime (no PyTorch).
+# onnxruntime, tokenizers and huggingface_hub already ship with chromadb,
+# but are listed explicitly since embeddings.py imports them directly.
+onnxruntime>=1.17.0
+tokenizers>=0.15.0
+huggingface_hub>=0.20.0
+numpy>=1.26.0

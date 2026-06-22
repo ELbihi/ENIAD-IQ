@@ -1,12 +1,12 @@
 """
-backend/ocr/summarize.py — Résumé automatique extractif
-Approche : TextRank + TF-IDF (zero dependance lourde, zero GPU)
+backend/ocr/summarize.py — Résumé automatique
+Primaire : mT5 (csebuetnlp/mT5_multilingual_XLSum) — résumé abstractif
+Fallback : TextRank + TF-IDF (zero dependance lourde, zero GPU)
 
-Pourquoi extractif et pas mT5 ?
-  - mT5 necessite torch + torchvision compatibles (conflits frequents)
-  - TextRank donne d excellents resultats sur texte administratif FR
-  - Latence < 100ms vs 10-30s pour mT5
-  - Parfait pour demo PFA
+mT5 est chargé en singleton (une seule fois, au premier appel) et utilise le
+GPU si disponible. En cas d'échec (modèle indisponible, OOM, etc.), on retombe
+automatiquement sur l'ancien moteur TextRank — jamais d'exception remontée
+à l'appelant (routes/documents.py).
 
 Usage CLI (depuis backend/):
   python ocr/summarize.py --text "Texte long..."
@@ -181,34 +181,175 @@ def position_bonus(idx: int, total: int) -> float:
     return 1.0
 
 
+# ─── mT5 (abstractif) ──────────────────────────────────────────
+
+MT5_MODEL_NAME = "csebuetnlp/mT5_multilingual_XLSum"
+
+DOC_TYPE_CONFIG = {
+    "formulaire":        {"max_new_tokens": 60,  "min_new_tokens": 15},
+    "emploi_du_temps":   {"max_new_tokens": 60,  "min_new_tokens": 15},
+    "attestation":       {"max_new_tokens": 80,  "min_new_tokens": 20},
+    "facture":           {"max_new_tokens": 80,  "min_new_tokens": 20},
+    "note_service":      {"max_new_tokens": 120, "min_new_tokens": 30},
+    "decision_admin":    {"max_new_tokens": 120, "min_new_tokens": 30},
+    "correspondance":    {"max_new_tokens": 120, "min_new_tokens": 30},
+    "contrat":           {"max_new_tokens": 120, "min_new_tokens": 30},
+    "appel_offres":      {"max_new_tokens": 120, "min_new_tokens": 30},
+    "compte_rendu":      {"max_new_tokens": 150, "min_new_tokens": 40},
+    "proces_verbal":     {"max_new_tokens": 150, "min_new_tokens": 40},
+    "sujet_examen":      {"max_new_tokens": 100, "min_new_tokens": 25},
+    "td_tp":             {"max_new_tokens": 100, "min_new_tokens": 25},
+    "cours_polycope":    {"max_new_tokens": 130, "min_new_tokens": 35},
+    "rapport_activite":  {"max_new_tokens": 200, "min_new_tokens": 60},
+    "rapport_etude":     {"max_new_tokens": 200, "min_new_tokens": 60},
+    "rapport_pfa_pfe":   {"max_new_tokens": 180, "min_new_tokens": 50},
+    "autre":             {"max_new_tokens": 120, "min_new_tokens": 30},
+}
+DEFAULT_CONFIG = {"max_new_tokens": 120, "min_new_tokens": 30}
+
+DOC_TYPE_PROMPTS = {
+    "facture":          "Résume cette facture : montant, client, date.",
+    "contrat":          "Résume ce contrat : parties, objet, durée, montant.",
+    "rapport_activite": "Résume ce rapport d'activité : période, réalisations, résultats.",
+    "rapport_etude":    "Résume cette étude : problématique, méthode, conclusions.",
+    "note_service":     "Résume cette note de service : objet, destinataires, instructions.",
+    "compte_rendu":     "Résume ce compte-rendu : date, participants, décisions prises.",
+    "sujet_examen":     "Résume ce sujet d'examen : matière, durée, thèmes abordés.",
+    "cours_polycope":   "Résume ce cours : titre, concepts principaux enseignés.",
+    "attestation":      "Résume cette attestation : bénéficiaire, objet, date.",
+    "appel_offres":     "Résume cet appel d'offres : objet, montant estimé, délai.",
+    "proces_verbal":    "Résume ce procès-verbal : date, participants, décisions.",
+    "rapport_pfa_pfe":  "Résume ce rapport PFA/PFE : titre, objectif, technologies, résultats.",
+    "formulaire":       "Résume ce formulaire : type de demande, informations principales.",
+    "td_tp":            "Résume ce TD/TP : matière, objectifs, exercices principaux.",
+}
+
+
+def build_prompt(text: str, doc_type: str = "autre") -> str:
+    instruction = DOC_TYPE_PROMPTS.get(doc_type, "Résume ce document administratif en français.")
+    return f"{instruction}\n\nDocument:\n{text}\n\nRésumé:"
+
+
+def _apply_max_chars(summary: str, max_chars: Optional[int]) -> str:
+    if not max_chars or len(summary) <= max_chars:
+        return summary
+    truncated = summary[:max_chars]
+    last_dot  = truncated.rfind(".")
+    if last_dot > max_chars // 2:
+        return truncated[:last_dot + 1]
+    return truncated.rstrip() + "..."
+
+_mt5_tokenizer = None
+_mt5_model     = None
+_mt5_device    = None
+
+
+def _load_mt5():
+    """Charge le modèle/tokenizer mT5 une seule fois (singleton)."""
+    global _mt5_tokenizer, _mt5_model, _mt5_device
+    if _mt5_model is not None:
+        return _mt5_tokenizer, _mt5_model, _mt5_device
+
+    import torch
+    from transformers import AutoTokenizer, AutoModelForSeq2SeqLM
+
+    _mt5_device    = "cuda" if torch.cuda.is_available() else "cpu"
+    _mt5_tokenizer = AutoTokenizer.from_pretrained(MT5_MODEL_NAME)
+    _mt5_model     = AutoModelForSeq2SeqLM.from_pretrained(MT5_MODEL_NAME).to(_mt5_device)
+    return _mt5_tokenizer, _mt5_model, _mt5_device
+
+
+def _summarize_mt5(text: str, n_sentences: int = 3, doc_type: str = "autre") -> dict:
+    """Résumé abstractif via mT5. Lève une exception si le modèle échoue."""
+    import torch
+
+    tokenizer, model, device = _load_mt5()
+    config = DOC_TYPE_CONFIG.get(doc_type, DEFAULT_CONFIG)
+
+    cleaned   = clean_text(text[:20_000])
+    sentences = split_sentences(cleaned)
+    prompt    = build_prompt(cleaned, doc_type)
+
+    inputs = tokenizer(
+        prompt,
+        return_tensors="pt",
+        truncation=True,
+        max_length=1024,
+    ).to(device)
+
+    with torch.no_grad():
+        outputs = model.generate(
+            **inputs,
+            max_new_tokens=config["max_new_tokens"],
+            min_new_tokens=config["min_new_tokens"],
+            num_beams=2,
+            repetition_penalty=2.0,
+            length_penalty=1.2,
+            early_stopping=True,
+        )
+
+    summary = tokenizer.decode(outputs[0], skip_special_tokens=True).strip()
+
+    orig_len    = len(cleaned)
+    summary_len = len(summary)
+    compression = f"{(summary_len / orig_len * 100):.1f}%" if orig_len > 0 else "0%"
+
+    return {
+        "summary":          summary,
+        "sentences_used":   0,
+        "total_sentences":  len(sentences),
+        "compression_rate": compression,
+        "method":           "mT5_multilingual_XLSum",
+        "keywords":         extract_keywords(cleaned),
+    }
+
+
 # ─── Fonction principale ───────────────────────────────────────
 
 def summarize(
     text: str,
     n_sentences: int = 3,
+    doc_type: str = "autre",
     max_chars: Optional[int] = None,
 ) -> dict:
     """
-    Génère un résumé extractif du texte.
+    Génère un résumé du texte : mT5 en priorité, TextRank en fallback.
 
     Args:
         text:        texte brut (issu OCR)
-        n_sentences: nombre de phrases dans le résumé (défaut 3)
-        max_chars:   tronquer le résumé à max_chars caractères
+        n_sentences: nombre de phrases dans le résumé (défaut 3, ignoré par mT5)
+        doc_type:    type de document — pilote la longueur cible et le prompt mT5
+        max_chars:   tronquer le résumé à max_chars caractères (coupe à la dernière phrase)
 
     Returns:
         {
-            "summary":          "Résumé en 3 phrases...",
-            "sentences_used":   3,
-            "total_sentences":  24,
-            "compression_rate": "12.5%",
-            "method":           "TextRank+TF-IDF",
-            "keywords":         ["éducation", "formation", "ENIAD", ...]
+            "summary":           "Résumé généré...",
+            "sentences_used":    0,
+            "total_sentences":   24,
+            "compression_rate":  "12.5%",
+            "method":            "mT5_multilingual_XLSum" | "TextRank+TF-IDF",
+            "keywords":          ["éducation", "formation", "ENIAD", ...],
+            "doc_type":          "facture",
+            "max_chars_applied": 500 | None,
         }
     """
     if not text or not text.strip():
-        return _empty()
+        return _empty(doc_type, max_chars)
 
+    try:
+        result = _summarize_mt5(text, n_sentences=n_sentences, doc_type=doc_type)
+    except Exception as e:
+        print(f"mT5 failed: {e}, falling back to TextRank")
+        result = _summarize_textrank(text, n_sentences=n_sentences)
+
+    result["summary"] = _apply_max_chars(result["summary"], max_chars)
+    result["doc_type"] = doc_type
+    result["max_chars_applied"] = max_chars
+    return result
+
+
+def _summarize_textrank(text: str, n_sentences: int = 3) -> dict:
+    """Résumé extractif TextRank + TF-IDF (ancien moteur, utilisé en fallback)."""
     text = clean_text(text[:20_000])   # limite à 20k chars
     sentences = split_sentences(text)
 
@@ -218,7 +359,7 @@ def summarize(
     # Si le texte est déjà court → retourner tel quel
     if len(sentences) <= n_sentences:
         return {
-            "summary":          text[:max_chars] if max_chars else text,
+            "summary":          text,
             "sentences_used":   len(sentences),
             "total_sentences":  len(sentences),
             "compression_rate": "100%",
@@ -241,9 +382,6 @@ def summarize(
 
     summary = " ".join(sentences[i] for i in selected)
 
-    if max_chars:
-        summary = summary[:max_chars]
-
     orig_len    = len(text)
     summary_len = len(summary)
     compression = f"{(summary_len / orig_len * 100):.1f}%" if orig_len > 0 else "0%"
@@ -258,14 +396,16 @@ def summarize(
     }
 
 
-def _empty() -> dict:
+def _empty(doc_type: str = "autre", max_chars: Optional[int] = None) -> dict:
     return {
-        "summary":          "",
-        "sentences_used":   0,
-        "total_sentences":  0,
-        "compression_rate": "0%",
-        "method":           "TextRank+TF-IDF",
-        "keywords":         [],
+        "summary":           "",
+        "sentences_used":    0,
+        "total_sentences":   0,
+        "compression_rate":  "0%",
+        "method":            "TextRank+TF-IDF",
+        "keywords":          [],
+        "doc_type":          doc_type,
+        "max_chars_applied": max_chars,
     }
 
 
@@ -294,21 +434,26 @@ def extract_keywords(text: str, top_k: int = 8) -> list[str]:
 
 # ─── Wrapper FastAPI ──────────────────────────────────────────
 
-def get_summary(text: str, n_sentences: int = 3) -> dict:
+def get_summary(
+    text: str,
+    n_sentences: int = 3,
+    doc_type: str = "autre",
+    max_chars: Optional[int] = None,
+) -> dict:
     """
     Appelé depuis routes/documents.py
     Ne lève jamais d'exception.
     """
     try:
-        return summarize(text, n_sentences=n_sentences)
+        return summarize(text, n_sentences=n_sentences, doc_type=doc_type, max_chars=max_chars)
     except Exception as e:
-        return {**_empty(), "error": str(e)}
+        return {**_empty(doc_type, max_chars), "error": str(e)}
 
 
 # ─── CLI ──────────────────────────────────────────────────────
 
 def main():
-    p = argparse.ArgumentParser(description="Résumé automatique extractif — PFA ENIAD")
+    p = argparse.ArgumentParser(description="Résumé automatique — PFA ENIAD")
     grp = p.add_mutually_exclusive_group(required=True)
     grp.add_argument("--text", type=str,  help="Texte à résumer")
     grp.add_argument("--file", type=str,  help="Fichier texte à résumer")
@@ -320,7 +465,7 @@ def main():
     result = summarize(text, n_sentences=args.sentences)
 
     print(f"\n{'='*60}")
-    print(f"  RÉSUMÉ AUTOMATIQUE — TextRank + TF-IDF")
+    print(f"  RÉSUMÉ AUTOMATIQUE — {result['method']}")
     print(f"{'='*60}")
     print(f"\n{result['summary']}\n")
     print(f"  Phrases : {result['sentences_used']} / {result['total_sentences']}")

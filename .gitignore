@@ -12,26 +12,35 @@ build/
 
 # Uploads & storage
 backend/uploads/
-# backend/chroma/
+backend/chroma/
 backend/backfill_chroma.py
 
 # Generated / training data
 backend/ocr/generated/
+backend/ocr/scraped/
+backend/ocr/ocr_output/
 backend/ocr/training_data/
 backend/ocr/models/
 backend/ocr/*.pkl
 backend/ocr/*.joblib
+backend/scripts/logs/
+backend/summarize/summaries_mt5.json
 
 # ML models (binary, large)
 backend/models/*.pkl
 backend/models/*.joblib
 
 # SQLite
+backend/pfa.db
 backend/*.db
+
+# Environment
+!.env.example
 
 # Node
 frontend/node_modules/
 frontend/dist/
+frontend/.vite/
 
 # Claude internal
 .claude/

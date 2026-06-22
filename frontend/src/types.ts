@@ -61,13 +61,66 @@ export interface DuplicateResult {
 }
 
 export interface SummaryResult {
-  doc_id:           number;
-  filename:         string;
-  doc_type:         string;
-  summary:          string;
-  sentences_used:   number;
-  total_sentences:  number;
-  compression_rate: string;
-  method:           string;
-  keywords:         string[];
+  doc_id:            number;
+  filename:          string;
+  doc_type:          string;
+  summary:           string;
+  sentences_used:    number;
+  total_sentences:   number;
+  compression_rate:  string;
+  method:            string;
+  keywords:          string[];
+  max_chars_applied: number | null;
+}
+
+export interface ChatSource {
+  filename: string;
+  doc_type: string;
+  score:    number;
+}
+
+export interface ChatResponse {
+  answer:  string;
+  sources: ChatSource[];
+}
+
+export interface ChatMessage {
+  role:     "user" | "assistant";
+  content:  string;
+  sources?: ChatSource[];
+}
+
+export interface FolderGroup {
+  folder_name: string;
+  categorie:   string;
+  doc_type:    string;
+  documents:   { id: number; filename: string }[];
+  count:       number;
+}
+
+export interface OrganizationPlan {
+  groups:             FolderGroup[];
+  total_documents:    number;
+  total_groups:       number;
+  dominant_categorie: string;
+  dominant_percent:   number;
+}
+
+export interface ApplyOrganizationResult {
+  success:            boolean;
+  folders_created:    number;
+  documents_assigned: number;
+}
+
+export interface TaxonomyType {
+  doc_type:  string;
+  categorie: string;
+}
+
+export type UserRole = "admin" | "professor";
+
+export interface AuthUser {
+  email: string;
+  role:  UserRole;
+  token: string;
 }

@@ -15,20 +15,17 @@ import {
   ShieldCheck,
   Loader2,
 } from "lucide-react";
+import { UserRole } from "../types.js";
+import { login } from "../services/api.js";
 
 interface LoginProps {
   onLogin: (email: string) => void;
 }
 
-// Demo credentials — replace with a real auth endpoint when ready
-const DEMO_USERS: Record<string, string> = {
-  "admin@eniad.ma": "admin123",
-  "demo@company.com": "demo123",
-};
-
 export default function Login({ onLogin }: LoginProps) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [role, setRole] = useState<UserRole>("professor");
   const [showPassword, setShowPassword] = useState(false);
   const [remember, setRemember] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -44,26 +41,22 @@ export default function Login({ onLogin }: LoginProps) {
     }
 
     setIsLoading(true);
-    // Simulate network latency
-    await new Promise((r) => setTimeout(r, 700));
+    try {
+      const user = await login(email, password, role);
 
-    const valid =
-      DEMO_USERS[email.toLowerCase()] === password ||
-      // fallback: accept any email + password ≥ 4 chars for demo
-      password.length >= 4;
-
-    if (!valid) {
-      setError("Identifiants incorrects. Réessayez.");
+      if (remember) {
+        localStorage.setItem("doc_session", email);
+        localStorage.setItem("auth_user", JSON.stringify(user));
+      } else {
+        sessionStorage.setItem("doc_session", email);
+        sessionStorage.setItem("auth_user", JSON.stringify(user));
+      }
+      onLogin(email);
+    } catch (err: any) {
+      setError(err.message || "Identifiants incorrects. Réessayez.");
+    } finally {
       setIsLoading(false);
-      return;
     }
-
-    if (remember) {
-      localStorage.setItem("doc_session", email);
-    } else {
-      sessionStorage.setItem("doc_session", email);
-    }
-    onLogin(email);
   };
 
   return (
@@ -155,6 +148,37 @@ export default function Login({ onLogin }: LoginProps) {
             </div>
           </div>
 
+          {/* Role selector */}
+          <div className="space-y-1.5">
+            <span className="text-[#1a1c1e] text-sm font-semibold tracking-wide">Je suis :</span>
+            <div className="grid grid-cols-2 gap-2">
+              {([
+                { value: "admin", label: "Administrateur" },
+                { value: "professor", label: "Professeur" },
+              ] as { value: UserRole; label: string }[]).map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => setRole(opt.value)}
+                  className={`flex items-center justify-center gap-2 rounded-lg border px-3 py-2.5 text-sm font-semibold transition-all ${
+                    role === opt.value
+                      ? "bg-[#eaedff] border-[#4f46e5] text-[#4f46e5]"
+                      : "bg-white border-[#d1d5db] text-[#44474f]"
+                  }`}
+                >
+                  <span
+                    className={`h-3.5 w-3.5 rounded-full border flex items-center justify-center ${
+                      role === opt.value ? "border-[#4f46e5]" : "border-[#d1d5db]"
+                    }`}
+                  >
+                    {role === opt.value && <span className="h-1.5 w-1.5 rounded-full bg-[#4f46e5]" />}
+                  </span>
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
           {/* Remember & Forgot */}
           <div className="flex items-center justify-between">
             <label className="flex items-center gap-2 cursor-pointer group">
@@ -232,7 +256,7 @@ export default function Login({ onLogin }: LoginProps) {
 
       {/* Demo hint */}
       <p className="mt-4 text-xs text-[#74777f] text-center">
-        Démo : utilisez n'importe quel email + mot de passe (min. 4 caractères)
+        Démo : admin@eniad.ma / admin2026 (Administrateur) — prof@eniad.ma / prof2026 (Professeur)
       </p>
     </div>
   );

@@ -4,8 +4,9 @@
  */
 
 import React, { useState } from "react";
-import { motion } from "motion/react";
-import { 
+import { motion, AnimatePresence } from "motion/react";
+import NumberFlow from "@number-flow/react";
+import {
   FileText, 
   CheckCircle2, 
   Clock, 
@@ -15,20 +16,24 @@ import {
   ArrowRight,
   MoreHorizontal
 } from "lucide-react";
-import { DocumentData } from "../types.js";
+import { DocumentData, UserRole } from "../types.js";
 
 interface DashboardProps {
   documents: DocumentData[];
   onViewDoc: (id: string) => void;
   onNavigateToUpload: () => void;
   onNavigateToDocuments: () => void;
+  isLoading?: boolean;
+  role?: UserRole;
 }
 
-export default function Dashboard({ 
-  documents, 
-  onViewDoc, 
-  onNavigateToUpload, 
-  onNavigateToDocuments 
+export default function Dashboard({
+  documents,
+  onViewDoc,
+  onNavigateToUpload,
+  onNavigateToDocuments,
+  isLoading = false,
+  role = "professor",
 }: DashboardProps) {
   const [hoveredSegment, setHoveredSegment] = useState<string | null>(null);
 
@@ -116,6 +121,9 @@ export default function Dashboard({
           <p className="text-sm text-[#464555] mt-1">
             Bienvenue, voici un aperçu intelligent de vos analyses de documents d'entreprise.
           </p>
+          {role === "professor" && (
+            <p className="text-xs text-[#92400e] mt-1">Statistiques filtrées selon votre rôle</p>
+          )}
         </div>
         <div className="flex gap-3">
           <button 
@@ -132,9 +140,12 @@ export default function Dashboard({
       {/* KPI Cards Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6" id="dashboard-kpis">
         {/* KPI: Total */}
-        <motion.div 
-          className="bg-white border border-[#eaedff] p-6 rounded-2xl flex flex-col gap-4 shadow-sm hover:shadow-md transition-all"
-          whileHover={{ y: -4 }}
+        <motion.div
+          className="bg-white border border-[#eaedff] p-6 rounded-2xl flex flex-col gap-4 shadow-sm"
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.3, delay: 0 }}
+          whileHover={{ scale: 1.02, boxShadow: "0 12px 24px rgba(79,70,229,0.12)", transition: { duration: 0.2, ease: "easeOut" } }}
           id="kpi-total"
         >
           <div className="flex justify-between items-start">
@@ -145,14 +156,23 @@ export default function Dashboard({
           </div>
           <div>
             <p className="text-[#464555] text-xs font-medium uppercase tracking-wider">Total Documents</p>
-            <h3 className="text-3xl font-extrabold text-[#1e293b] mt-1">{totalDocs}</h3>
+            <h3 className="text-3xl font-extrabold text-[#1e293b] mt-1">
+              {isLoading ? (
+                <span className="inline-block h-8 w-14 rounded skeleton-shimmer" />
+              ) : (
+                <NumberFlow value={totalDocs} transformTiming={{ duration: 1200, easing: "ease-out" }} />
+              )}
+            </h3>
           </div>
         </motion.div>
 
         {/* KPI: Proc */}
-        <motion.div 
-          className="bg-white border border-[#eaedff] p-6 rounded-2xl flex flex-col gap-4 shadow-sm hover:shadow-md transition-all"
-          whileHover={{ y: -4 }}
+        <motion.div
+          className="bg-white border border-[#eaedff] p-6 rounded-2xl flex flex-col gap-4 shadow-sm"
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.3, delay: 0.1 }}
+          whileHover={{ scale: 1.02, boxShadow: "0 12px 24px rgba(79,70,229,0.12)", transition: { duration: 0.2, ease: "easeOut" } }}
           id="kpi-processed"
         >
           <div className="flex justify-between items-start">
@@ -163,14 +183,23 @@ export default function Dashboard({
           </div>
           <div>
             <p className="text-[#464555] text-xs font-medium uppercase tracking-wider">Traités</p>
-            <h3 className="text-3xl font-extrabold text-[#1e293b] mt-1">{processedDocs}</h3>
+            <h3 className="text-3xl font-extrabold text-[#1e293b] mt-1">
+              {isLoading ? (
+                <span className="inline-block h-8 w-14 rounded skeleton-shimmer" />
+              ) : (
+                <NumberFlow value={processedDocs} transformTiming={{ duration: 1200, easing: "ease-out" }} />
+              )}
+            </h3>
           </div>
         </motion.div>
 
         {/* KPI: Pend */}
-        <motion.div 
-          className="bg-white border border-[#eaedff] p-6 rounded-2xl flex flex-col gap-4 shadow-sm hover:shadow-md transition-all"
-          whileHover={{ y: -4 }}
+        <motion.div
+          className="bg-white border border-[#eaedff] p-6 rounded-2xl flex flex-col gap-4 shadow-sm"
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.3, delay: 0.2 }}
+          whileHover={{ scale: 1.02, boxShadow: "0 12px 24px rgba(79,70,229,0.12)", transition: { duration: 0.2, ease: "easeOut" } }}
           id="kpi-pending"
         >
           <div className="flex justify-between items-start">
@@ -181,14 +210,23 @@ export default function Dashboard({
           </div>
           <div>
             <p className="text-[#464555] text-xs font-medium uppercase tracking-wider">En attente</p>
-            <h3 className="text-3xl font-extrabold text-[#1e293b] mt-1">{pendingDocs}</h3>
+            <h3 className="text-3xl font-extrabold text-[#1e293b] mt-1">
+              {isLoading ? (
+                <span className="inline-block h-8 w-14 rounded skeleton-shimmer" />
+              ) : (
+                <NumberFlow value={pendingDocs} transformTiming={{ duration: 1200, easing: "ease-out" }} />
+              )}
+            </h3>
           </div>
         </motion.div>
 
         {/* KPI: Errs */}
-        <motion.div 
-          className="bg-white border border-[#eaedff] p-6 rounded-2xl flex flex-col gap-4 shadow-sm hover:shadow-md transition-all"
-          whileHover={{ y: -4 }}
+        <motion.div
+          className="bg-white border border-[#eaedff] p-6 rounded-2xl flex flex-col gap-4 shadow-sm"
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.3, delay: 0.3 }}
+          whileHover={{ scale: 1.02, boxShadow: "0 12px 24px rgba(79,70,229,0.12)", transition: { duration: 0.2, ease: "easeOut" } }}
           id="kpi-errors"
         >
           <div className="flex justify-between items-start">
@@ -199,7 +237,13 @@ export default function Dashboard({
           </div>
           <div>
             <p className="text-[#464555] text-xs font-medium uppercase tracking-wider">Erreurs d'Analyse</p>
-            <h3 className="text-3xl font-extrabold text-[#1e293b] mt-1">{errorDocs}</h3>
+            <h3 className="text-3xl font-extrabold text-[#1e293b] mt-1">
+              {isLoading ? (
+                <span className="inline-block h-8 w-14 rounded skeleton-shimmer" />
+              ) : (
+                <NumberFlow value={errorDocs} transformTiming={{ duration: 1200, easing: "ease-out" }} />
+              )}
+            </h3>
           </div>
         </motion.div>
       </div>
@@ -239,8 +283,11 @@ export default function Dashboard({
                         stroke={color}
                         strokeWidth={hoveredSegment === segment.name ? "5" : "4"}
                         strokeDasharray={strokeDashValue}
-                        strokeDashoffset={segment.strokeOffset}
-                        className="transition-all duration-300 cursor-pointer"
+                        initial={{ strokeDashoffset: segment.strokeOffset + segment.strokeDash }}
+                        animate={{ strokeDashoffset: segment.strokeOffset }}
+                        transition={{ duration: 1.5, ease: "easeInOut" }}
+                        className="cursor-pointer"
+                        style={{ transition: "stroke-width 0.3s ease" }}
                         onMouseEnter={() => setHoveredSegment(segment.name)}
                         onMouseLeave={() => setHoveredSegment(null)}
                       />
@@ -264,8 +311,11 @@ export default function Dashboard({
                   const color = getColor(data.name, index);
                   const isHovered = hoveredSegment === data.name;
                   return (
-                    <div
+                    <motion.div
                       key={index}
+                      initial={{ opacity: 0, y: 6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ duration: 0.3, delay: 1.5 + index * 0.08 }}
                       onMouseEnter={() => setHoveredSegment(data.name)}
                       onMouseLeave={() => setHoveredSegment(null)}
                       className={`flex items-center gap-3 p-2 rounded-lg transition-all ${
@@ -280,7 +330,7 @@ export default function Dashboard({
                           <span className="text-sm font-bold text-[#1e293b]">{data.percentage}%</span>
                         </div>
                       </div>
-                    </div>
+                    </motion.div>
                   );
                 })
               )}
@@ -296,23 +346,40 @@ export default function Dashboard({
           </div>
 
           <div className="flex flex-col gap-3 flex-1 overflow-y-auto max-h-[300px] pr-1">
-            {documents.length === 0 ? (
+            {isLoading ? (
+              [0, 1, 2].map((i) => (
+                <div key={i} className="flex items-center justify-between p-3 rounded-xl">
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-xl skeleton-shimmer" />
+                    <div className="space-y-1.5">
+                      <div className="h-3.5 w-40 rounded skeleton-shimmer" />
+                      <div className="h-2.5 w-24 rounded skeleton-shimmer" />
+                    </div>
+                  </div>
+                  <div className="h-5 w-16 rounded-full skeleton-shimmer" />
+                </div>
+              ))
+            ) : documents.length === 0 ? (
               <div className="flex flex-col items-center justify-center py-10 text-center gap-2">
                 <FileText size={40} className="text-gray-300" />
                 <p className="text-sm text-[#464555] font-medium">Aucune activité enregistrée</p>
                 <p className="text-xs text-slate-400">Glissez-déposez un document et notre IA l'analysera.</p>
               </div>
             ) : (
-              documents.slice(0, 5).map((doc) => {
+              documents.slice(0, 5).map((doc, index) => {
                 let badgeColor = "bg-[#ffdad6] text-[#ba1a1a] border-[#ffdad6]/20";
-                if (doc.status === "Traité") badgeColor = "bg-[#6cf8bb]/20 text-[#006c49] border-[#6cf8bb]/30";
+                const isTraite = doc.status === "Traité";
+                if (isTraite) badgeColor = "bg-[#6cf8bb]/20 text-[#006c49] border-[#6cf8bb]/30";
                 if (doc.status === "En cours" || doc.status === "En révision") badgeColor = "bg-[#ffddb8]/40 text-[#684000] border-[#ffddb8]/50";
 
                 return (
-                  <motion.div 
-                    key={doc.id} 
-                    onClick={() => onViewDoc(doc.id)} 
+                  <motion.div
+                    key={doc.id}
+                    onClick={() => onViewDoc(doc.id)}
                     className="flex items-center justify-between group p-3 hover:bg-[#faf8ff] rounded-xl border border-transparent hover:border-[#eaedff] transition-all cursor-pointer"
+                    initial={{ opacity: 0, x: 24 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    transition={{ duration: 0.3, delay: index * 0.05 }}
                     whileHover={{ scale: 1.01 }}
                   >
                     <div className="flex items-center gap-3 overflow-hidden">
@@ -327,9 +394,14 @@ export default function Dashboard({
                         </div>
                       </div>
                     </div>
-                    <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border capitalize shrink-0 ${badgeColor}`}>
+                    <motion.span
+                      className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border capitalize shrink-0 ${badgeColor}`}
+                      initial={isTraite ? { boxShadow: "0 0 0 0 rgba(16,185,129,0.6)" } : undefined}
+                      animate={isTraite ? { boxShadow: ["0 0 0 0 rgba(16,185,129,0.6)", "0 0 0 6px rgba(16,185,129,0)"] } : undefined}
+                      transition={isTraite ? { duration: 0.8, delay: index * 0.05 + 0.3 } : undefined}
+                    >
                       {doc.status}
-                    </span>
+                    </motion.span>
                   </motion.div>
                 );
               })

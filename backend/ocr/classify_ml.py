@@ -3,8 +3,8 @@ backend/ocr/classify_ml.py — Classification ML supervisée
 Modèles : SVM (LinearSVC) + RandomForest sur TF-IDF features
 
 Usage CLI (depuis backend/):
-  python ocr/classify_ml.py --train --data "C:\...\classified.jsonl"
-  python ocr/classify_ml.py --eval  --data "C:\...\classified.jsonl"
+  python ocr/classify_ml.py --train --data "C:/.../classified.jsonl"
+  python ocr/classify_ml.py --eval  --data "C:/.../classified.jsonl"
   python ocr/classify_ml.py --predict --text "Note de service N47 ENIAD"
 """
 
@@ -31,7 +31,7 @@ RF_PATH   = MODEL_DIR / "rf_pipeline.pkl"
 LE_PATH   = MODEL_DIR / "label_encoder.pkl"
 DEFAULT_DATA = BASE_DIR / "ocr" / "ocr_output" / "classified.jsonl"
 
-MIN_DOCS_PER_CLASS = 10   # classes avec moins → supprimées
+MIN_DOCS_PER_CLASS = 3   # classes avec moins → supprimées
 
 
 # ─── Dataset ──────────────────────────────────────────────────
@@ -193,6 +193,7 @@ def _load_models():
         with open(SVM_PATH, "rb") as f: _svm_cache = pickle.load(f)
         with open(RF_PATH,  "rb") as f: _rf_cache  = pickle.load(f)
         with open(LE_PATH,  "rb") as f: _le_cache  = pickle.load(f)
+    assert _svm_cache is not None and _rf_cache is not None and _le_cache is not None
     return _svm_cache, _rf_cache, _le_cache
 
 

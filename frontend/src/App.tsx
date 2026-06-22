@@ -4,30 +4,34 @@
  */
 
 import React, { useState, useEffect } from "react";
-import { 
-  LayoutDashboard, 
-  UploadCloud, 
-  FileText, 
-  Settings, 
-  LogOut, 
-  Plus, 
+import { motion, AnimatePresence } from "motion/react";
+import {
+  LayoutDashboard,
+  UploadCloud,
+  FileText,
+  Settings,
+  LogOut,
+  Plus,
   HelpCircle,
   Menu,
   Bell,
   Search,
   CheckCircle,
   ShieldAlert,
+  Folder,
   X
 } from "lucide-react";
-import { DocumentData } from "./types.js";
-import { fetchDocuments as apiFetchDocuments, deleteDocument as apiDeleteDocument } from "./services/api.js";
+import { DocumentData, UserRole } from "./types.js";
+import { fetchDocuments as apiFetchDocuments, deleteDocument as apiDeleteDocument, getCurrentUser } from "./services/api.js";
 import Login from "./components/Login.js";
 import Dashboard from "./components/Dashboard.js";
 import Upload from "./components/Upload.js";
 import DocumentsList from "./components/DocumentsList.js";
 import DocumentDetail from "./components/DocumentDetail.js";
+import FoldersView from "./components/FoldersView.js";
+import ChatWidget from "./components/ChatWidget.js";
 
-type NavPage = "dashboard" | "upload" | "documents" | "detail" | "admin";
+type NavPage = "dashboard" | "upload" | "documents" | "detail" | "admin" | "folders";
 
 export default function App() {
   // ── Auth ──────────────────────────────────────────────────────────────────
@@ -40,6 +44,8 @@ export default function App() {
   const handleLogout = () => {
     localStorage.removeItem("doc_session");
     sessionStorage.removeItem("doc_session");
+    localStorage.removeItem("auth_user");
+    sessionStorage.removeItem("auth_user");
     setUserEmail(null);
   };
 
@@ -48,10 +54,11 @@ export default function App() {
   }
 
   // ── Main app ──────────────────────────────────────────────────────────────
-  return <AppShell userEmail={userEmail} onLogout={handleLogout} />;
+  const role: UserRole = getCurrentUser()?.role || "professor";
+  return <AppShell userEmail={userEmail} onLogout={handleLogout} role={role} />;
 }
 
-function AppShell({ userEmail, onLogout }: { userEmail: string; onLogout: () => void }) {
+function AppShell({ userEmail, onLogout, role }: { userEmail: string; onLogout: () => void; role: UserRole }) {
   const [activePage, setActivePage] = useState<NavPage>("dashboard");
   const [documents, setDocuments] = useState<DocumentData[]>([]);
   const [selectedDocId, setSelectedDocId] = useState<string | null>(null);
@@ -107,10 +114,10 @@ function AppShell({ userEmail, onLogout }: { userEmail: string; onLogout: () => 
   };
 
   const handleReAnalyze = async (id: string) => {
-    // Re-fetch the document from the backend to refresh its data
+    // Re-run classification (all 17 doc types) on the already-extracted text, then refresh
     try {
-      const { fetchDocument } = await import("./services/api.js");
-      const refreshed = await fetchDocument(id);
+      const { reclassifyDocument } = await import("./services/api.js");
+      const refreshed = await reclassifyDocument(id);
       setDocuments(prev => prev.map(d => d.id === id ? { ...refreshed, id } : d));
     } catch (err) {
       console.error("Re-analyse échouée :", err);
@@ -125,25 +132,36 @@ function AppShell({ userEmail, onLogout }: { userEmail: string; onLogout: () => 
     switch (activePage) {
       case "dashboard":
         return (
-          <Dashboard 
+          <Dashboard
             documents={documents}
             onViewDoc={handleViewDoc}
             onNavigateToUpload={() => setActivePage("upload")}
             onNavigateToDocuments={() => setActivePage("documents")}
+            isLoading={isLoadingDocs}
+            role={role}
           />
         );
       case "upload":
         return (
-          <Upload 
+          <Upload
             onAnalysisComplete={handleAnalysisComplete}
           />
         );
       case "documents":
         return (
-          <DocumentsList 
+          <DocumentsList
             documents={documents}
             onViewDoc={handleViewDoc}
             onDeleteDoc={handleDeleteDoc}
+            isLoading={isLoadingDocs}
+            role={role}
+          />
+        );
+      case "folders":
+        return (
+          <FoldersView
+            documents={documents}
+            onViewDoc={handleViewDoc}
           />
         );
       case "detail":
@@ -205,6 +223,7 @@ function AppShell({ userEmail, onLogout }: { userEmail: string; onLogout: () => 
     { id: "dashboard", label: "Dashboard", icon: <LayoutDashboard size={18} /> },
     { id: "upload", label: "Import & OCR", icon: <UploadCloud size={18} /> },
     { id: "documents", label: "Documents", icon: <FileText size={18} /> },
+    { id: "folders", label: "Dossiers", icon: <Folder size={18} /> },
     { id: "admin", label: "Admin Config", icon: <ShieldAlert size={18} /> },
   ];
 
@@ -274,19 +293,26 @@ function AppShell({ userEmail, onLogout }: { userEmail: string; onLogout: () => 
           {navItems.map((item) => {
             const isActive = activePage === item.id;
             return (
-              <button 
+              <button
                 key={item.id}
                 onClick={() => {
                   setActivePage(item.id as NavPage);
                   setSelectedDocId(null);
                   setSidebarOpen(false);
                 }}
-                className={`w-full flex items-center gap-3.5 px-4 py-3 rounded-xl text-sm font-semibold transition-all duration-200 ${
-                  isActive 
-                    ? "bg-[#3525cd]/15 text-[#3525cd] font-bold" 
+                className={`relative w-full flex items-center gap-3.5 px-4 py-3 rounded-xl text-sm font-semibold transition-all duration-200 ${
+                  isActive
+                    ? "bg-[#3525cd]/15 text-[#3525cd] font-bold"
                     : "text-[#464555] hover:bg-slate-50 hover:text-[#111827]"
                 }`}
               >
+                {isActive && (
+                  <motion.span
+                    layoutId="nav-indicator"
+                    className="absolute left-0 top-1.5 bottom-1.5 w-1 rounded-full bg-[#3525cd]"
+                    transition={{ type: "spring", stiffness: 500, damping: 35 }}
+                  />
+                )}
                 {item.icon}
                 <span>{item.label}</span>
               </button>
@@ -336,6 +362,15 @@ function AppShell({ userEmail, onLogout }: { userEmail: string; onLogout: () => 
           </div>
 
           <div className="flex items-center gap-4">
+            {role === "professor" ? (
+              <span className="text-xs font-bold text-[#92400e] bg-[#fef3c7] border border-[#f59e0b] px-3 py-1.5 rounded-full">
+                👨‍🏫 Professeur
+              </span>
+            ) : (
+              <span className="text-xs font-bold text-[#4f46e5] bg-[#eaedff] border border-[#4f46e5] px-3 py-1.5 rounded-full">
+                🔐 Administrateur
+              </span>
+            )}
             <button className="p-2 text-slate-400 hover:text-slate-600 hover:bg-slate-50 rounded-lg transition-colors">
               <Bell size={18} />
             </button>
@@ -354,9 +389,22 @@ function AppShell({ userEmail, onLogout }: { userEmail: string; onLogout: () => 
 
         {/* Sub page main container section */}
         <main className="flex-1 p-4 lg:p-8 mt-16 lg:mt-16 overflow-y-auto">
-          {renderPage()}
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={activePage}
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              transition={{ duration: 0.2 }}
+            >
+              {renderPage()}
+            </motion.div>
+          </AnimatePresence>
         </main>
       </div>
+
+      {/* Floating chat widget — fixed overlay, visible on every page */}
+      <ChatWidget />
 
     </div>
   );

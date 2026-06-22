@@ -31,6 +31,7 @@ export default function Upload({ onAnalysisComplete }: UploadProps) {
   const [analysisProgress, setAnalysisProgress] = useState<ProgressStep>("idle");
   const [apiError, setApiError] = useState<string | null>(null);
   const [analyzedResult, setAnalyzedResult] = useState<DocumentData | null>(null);
+  const [dropFlash, setDropFlash] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const triggerFileBrowser = () => fileInputRef.current?.click();
@@ -45,7 +46,11 @@ export default function Upload({ onAnalysisComplete }: UploadProps) {
     e.preventDefault();
     setIsDragging(false);
     const file = e.dataTransfer.files?.[0];
-    if (file) selectFile(file);
+    if (file) {
+      selectFile(file);
+      setDropFlash(true);
+      setTimeout(() => setDropFlash(false), 700);
+    }
   };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -128,15 +133,21 @@ export default function Upload({ onAnalysisComplete }: UploadProps) {
 
       {/* Drag & Drop Zone */}
       <section>
-        <div
+        <motion.div
           onDragOver={handleDragOver}
           onDragLeave={handleDragLeave}
           onDrop={handleDrop}
-          className={`relative rounded-3xl bg-white border-2 border-dashed p-8 md:p-12 flex flex-col items-center justify-center text-center transition-all ${
-            isDragging
-              ? "border-[#3525cd] bg-[#3525cd]/5 scale-[0.99]"
-              : "border-[#eaedff] hover:border-[#3525cd]/30"
-          } shadow-sm`}
+          animate={
+            dropFlash
+              ? { borderColor: "#006c49", backgroundColor: "rgba(0,108,73,0.05)" }
+              : isDragging
+              ? { borderColor: "#3525cd", scale: 0.99 }
+              : { borderColor: "#eaedff", scale: 1 }
+          }
+          transition={{ duration: 0.3 }}
+          className={`drop-zone relative rounded-3xl bg-white border-2 border-dashed p-8 md:p-12 flex flex-col items-center justify-center text-center ${
+            isDragging ? "bg-[#3525cd]/5" : "hover:border-[#3525cd]/30"
+          } ${isDragging ? "drop-zone-pulse" : ""} shadow-sm`}
         >
           <input
             type="file"
@@ -160,7 +171,16 @@ export default function Upload({ onAnalysisComplete }: UploadProps) {
           >
             Parcourir mes fichiers
           </button>
-        </div>
+        </motion.div>
+        <style>{`
+          .drop-zone-pulse {
+            animation: drop-zone-dash-pulse 1.2s ease-in-out infinite;
+          }
+          @keyframes drop-zone-dash-pulse {
+            0%, 100% { box-shadow: 0 0 0 0 rgba(53, 37, 205, 0.15); }
+            50% { box-shadow: 0 0 0 6px rgba(53, 37, 205, 0.08); }
+          }
+        `}</style>
       </section>
 
       {/* Error */}
@@ -183,7 +203,13 @@ export default function Upload({ onAnalysisComplete }: UploadProps) {
           </h3>
 
           {selectedFile ? (
-            <div className="flex items-center gap-4 p-4 bg-slate-50 border border-[#eaedff] rounded-xl relative group">
+            <motion.div
+              key={selectedFile.name}
+              initial={{ y: 30, opacity: 0 }}
+              animate={{ y: 0, opacity: 1 }}
+              transition={{ duration: 0.3, ease: "easeOut" }}
+              className="flex items-center gap-4 p-4 bg-slate-50 border border-[#eaedff] rounded-xl relative group"
+            >
               <div className="h-12 w-12 bg-[#ba1a1a]/10 rounded-lg flex items-center justify-center text-[#ba1a1a]">
                 <FileText size={24} />
               </div>
@@ -197,7 +223,7 @@ export default function Upload({ onAnalysisComplete }: UploadProps) {
               >
                 <X size={16} />
               </button>
-            </div>
+            </motion.div>
           ) : (
             <div className="flex items-center justify-center h-20 bg-slate-50 border border-dashed border-[#eaedff] rounded-xl text-slate-400 text-sm">
               Aucun fichier sélectionné
@@ -245,9 +271,10 @@ export default function Upload({ onAnalysisComplete }: UploadProps) {
 
           <div className="grid grid-cols-4 gap-2 relative py-4">
             <div className="absolute top-[32px] left-8 right-8 h-0.5 bg-slate-100" />
-            <div
-              className="absolute top-[32px] left-8 h-0.5 bg-[#006c49] transition-all duration-500"
-              style={{
+            <motion.div
+              className="absolute top-[32px] left-8 h-0.5 bg-[#006c49]"
+              initial={{ width: "0%" }}
+              animate={{
                 width:
                   analysisProgress === "upload"
                     ? "15%"
@@ -259,6 +286,7 @@ export default function Upload({ onAnalysisComplete }: UploadProps) {
                     ? "100%"
                     : "0%",
               }}
+              transition={{ duration: 0.5, ease: "easeInOut" }}
             />
 
             {(
@@ -274,8 +302,11 @@ export default function Upload({ onAnalysisComplete }: UploadProps) {
               const active = analysisProgress === key && isAnalyzing;
               return (
                 <div key={key} className="flex flex-col items-center gap-2 relative z-10 text-center">
-                  <div
-                    className={`h-8 w-8 rounded-full flex items-center justify-center border transition-all ${
+                  <motion.div
+                    initial={false}
+                    animate={reached ? { scale: [0.7, 1.15, 1] } : { scale: 1 }}
+                    transition={{ duration: 0.4, ease: "easeOut" }}
+                    className={`h-8 w-8 rounded-full flex items-center justify-center border ${
                       reached
                         ? "bg-[#006c49] text-white border-[#006c49]"
                         : "bg-slate-50 text-slate-400 border-[#eaedff]"
@@ -286,7 +317,7 @@ export default function Upload({ onAnalysisComplete }: UploadProps) {
                     ) : (
                       <Check size={14} />
                     )}
-                  </div>
+                  </motion.div>
                   <span
                     className={`text-[11px] font-bold ${
                       reached ? "text-[#006c49]" : "text-slate-400"
