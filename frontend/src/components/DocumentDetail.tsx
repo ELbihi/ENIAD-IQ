@@ -51,8 +51,6 @@ export default function DocumentDetail({ doc, onBack, onReAnalyze }: DocumentDet
   const [summaryData, setSummaryData] = useState<SummaryResult | null>(null);
   const [summaryLoading, setSummaryLoading] = useState(false);
   const [summaryError, setSummaryError] = useState<string | null>(null);
-  const [summarySlider, setSummarySlider] = useState(3);
-  const [maxCharsEnabled, setMaxCharsEnabled] = useState(false);
   const [maxChars, setMaxChars] = useState(500);
 
   // ML classification state
@@ -104,11 +102,12 @@ export default function DocumentDetail({ doc, onBack, onReAnalyze }: DocumentDet
     if (activeTab !== "summary" || doc.status !== "Traité") return;
     setSummaryLoading(true);
     setSummaryError(null);
-    fetchSummary(parseInt(doc.id), summarySlider, maxCharsEnabled ? maxChars : undefined)
+    console.log("[DEBUG] calling fetchSummary with max_chars=", maxChars);
+    fetchSummary(parseInt(doc.id), 3, maxChars)
       .then(setSummaryData)
       .catch((e) => setSummaryError(e.message))
       .finally(() => setSummaryLoading(false));
-  }, [activeTab, doc.id, doc.status, summarySlider, maxCharsEnabled, maxChars]);
+  }, [activeTab, doc.id, doc.status, maxChars]);
 
   // Fetch ML classification when the "ml" tab is opened (once per doc)
   useEffect(() => {
@@ -620,65 +619,32 @@ export default function DocumentDetail({ doc, onBack, onReAnalyze }: DocumentDet
             )}
             {activeTab === "summary" && (
               <div className="space-y-5">
-                {/* Slider row */}
+                {/* Max chars slider */}
                 <div className="flex items-center gap-4">
-                  <span className="text-sm font-medium text-[#1a1c1e] whitespace-nowrap">
-                    Nombre de phrases
+                  <span style={{ fontFamily: "Inter", fontSize: "14px", fontWeight: 500, color: "#1a1c1e" }} className="whitespace-nowrap">
+                    Limiter la longueur
                   </span>
                   <div className="relative flex-1">
                     <input
                       type="range"
-                      min={1}
-                      max={10}
-                      value={summarySlider}
-                      onChange={(e) => setSummarySlider(Number(e.target.value))}
+                      min={100}
+                      max={2000}
+                      step={50}
+                      value={maxChars}
+                      onChange={(e) => setMaxChars(Number(e.target.value))}
                       className="w-full h-1.5 rounded-full appearance-none cursor-pointer"
                       style={{
-                        background: `linear-gradient(to right, #4f46e5 ${(summarySlider - 1) / 9 * 100}%, #eaedff ${(summarySlider - 1) / 9 * 100}%)`,
+                        background: `linear-gradient(to right, #4f46e5 ${(maxChars - 100) / 1900 * 100}%, #eaedff ${(maxChars - 100) / 1900 * 100}%)`,
                         accentColor: "#4f46e5",
                       }}
                     />
                   </div>
-                  <span className="text-xs font-bold text-[#4f46e5] bg-[#eaedff] px-3 py-0.5 rounded-full whitespace-nowrap">
-                    {summarySlider <= 3 ? "Résumé court" : summarySlider <= 6 ? "Résumé moyen" : "Résumé détaillé"}
-                  </span>
-                </div>
-
-                {/* Max chars toggle + input */}
-                <div className="flex items-center gap-4">
-                  <span className="text-sm font-medium text-[#1a1c1e] whitespace-nowrap">
-                    Limiter la longueur
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setMaxCharsEnabled((v) => !v)}
-                    className="relative h-5 w-9 rounded-full transition-colors shrink-0"
-                    style={{ background: maxCharsEnabled ? "#4f46e5" : "#d1d5db" }}
+                  <span
+                    className="whitespace-nowrap"
+                    style={{ background: "#eaedff", color: "#4f46e5", borderRadius: "9999px", padding: "4px 12px", fontSize: "13px" }}
                   >
-                    <span
-                      className="absolute top-0.5 h-4 w-4 rounded-full bg-white transition-all"
-                      style={{ left: maxCharsEnabled ? "18px" : "2px" }}
-                    />
-                  </button>
-                  {maxCharsEnabled && (
-                    <div className="flex flex-col">
-                      <input
-                        type="number"
-                        min={100}
-                        max={2000}
-                        step={50}
-                        value={maxChars}
-                        onChange={(e) => setMaxChars(Number(e.target.value))}
-                        className="w-24 rounded px-2 py-1 text-sm outline-none"
-                        style={{ border: "1px solid #eaedff" }}
-                        onFocus={(e) => (e.currentTarget.style.borderColor = "#4f46e5")}
-                        onBlur={(e) => (e.currentTarget.style.borderColor = "#eaedff")}
-                      />
-                      <span style={{ color: "#44474f", fontSize: "13px" }}>
-                        {maxChars} caractères max
-                      </span>
-                    </div>
-                  )}
+                    {maxChars} caractères max
+                  </span>
                 </div>
 
                 {/* Loading */}

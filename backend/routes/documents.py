@@ -24,12 +24,13 @@ log = logging.getLogger(__name__)
 
 import base64
 import json
+from datetime import datetime
 
 from fastapi import APIRouter, UploadFile, File, HTTPException, BackgroundTasks, Depends, Query, Request
 from sqlalchemy.orm import Session
 
 from database import get_db, SessionLocal
-from models import Document, AIAnalysis, Folder, UserRole, PROFESSOR_BLOCKED_TYPES
+from models import Document, AIAnalysis, Folder, NLPResult, UserRole, PROFESSOR_BLOCKED_TYPES
 from schemas import (
     DocumentOut, UploadResponse, StatsOut, NEROut, DuplicateResult, SummaryResult,
     OrganizationPlanOut, FolderGroupOut, FolderDocOut, ApplyOrganizationOut, TaxonomyTypeOut,
@@ -504,6 +505,15 @@ def reclassify_document(doc_id: int, db: Session = Depends(get_db)):
 
 @router.get("/{doc_id}/ner", response_model=NEROut)
 def get_document_ner(doc_id: int, db: Session = Depends(get_db)):
+    # 1. Check cache
+    cached = db.query(NLPResult).filter(
+        NLPResult.document_id == doc_id,
+        NLPResult.task == "ner",
+    ).first()
+    if cached:
+        return json.loads(cached.result_json)
+
+    # 2. Not cached → compute
     doc = db.query(Document).filter(Document.id == doc_id).first()
     if not doc:               raise HTTPException(404, "Document introuvable")
     if doc.status == "pending": raise HTTPException(202, "Traitement en cours")
@@ -520,14 +530,36 @@ def get_document_ner(doc_id: int, db: Session = Depends(get_db)):
     except Exception as e:
         raise HTTPException(500, f"Erreur NER : {e}")
 
-    return NEROut(doc_id=doc_id, filename=doc.filename,
-                  doc_type=analysis.doc_type or "", **ner)
+    result = {"doc_id": doc_id, "filename": doc.filename,
+              "doc_type": analysis.doc_type or "", **ner}
+
+    # 3. Save to cache
+    db.add(NLPResult(
+        document_id = doc_id,
+        task        = "ner",
+        model_name  = "spacy_fr_core_news_md",
+        result_json = json.dumps(result, ensure_ascii=False),
+        score       = None,
+        created_at  = datetime.utcnow(),
+    ))
+    db.commit()
+
+    return result
 
 
 # ─── GET /documents/{id}/classify-ml ─────────────────────────────────────────
 
 @router.get("/{doc_id}/classify-ml")
 def get_ml_classification(doc_id: int, db: Session = Depends(get_db)):
+    # 1. Check cache
+    cached = db.query(NLPResult).filter(
+        NLPResult.document_id == doc_id,
+        NLPResult.task == "ml",
+    ).first()
+    if cached:
+        return json.loads(cached.result_json)
+
+    # 2. Not cached → compute
     doc = db.query(Document).filter(Document.id == doc_id).first()
     if not doc:               raise HTTPException(404, "Document introuvable")
     if doc.status == "pending": raise HTTPException(202, "Traitement en cours")
@@ -538,7 +570,7 @@ def get_ml_classification(doc_id: int, db: Session = Depends(get_db)):
         raise HTTPException(404, "Aucun texte extrait")
 
     ml = get_ml_prediction(analysis.extracted_text)
-    return {
+    result = {
         "doc_id":        doc_id,
         "filename":      doc.filename,
         "keyword_type":  analysis.doc_type,
@@ -550,16 +582,45 @@ def get_ml_classification(doc_id: int, db: Session = Depends(get_db)):
         "agreement":     analysis.doc_type == ml["predicted_type"],
     }
 
+    # 3. Save to cache
+    db.add(NLPResult(
+        document_id = doc_id,
+        task        = "ml",
+        model_name  = "svm_rf_ensemble",
+        result_json = json.dumps(result, ensure_ascii=False),
+        score       = None,
+        created_at  = datetime.utcnow(),
+    ))
+    db.commit()
+
+    return result
+
 
 # ─── GET /documents/{id}/summarize ───────────────────────────────────────────
 
 @router.get("/{doc_id}/summarize", response_model=SummaryResult)
 def get_document_summary(
-    doc_id:    int,
-    sentences: int = 3,
-    max_chars: int = None,
-    db:        Session = Depends(get_db),
+    doc_id:        int,
+    sentences:     int = 3,
+    max_chars:     int = None,
+    force_refresh: bool = False,
+    db:            Session = Depends(get_db),
 ):
+    # 1. Check cache (unless the caller asked for a fresh regeneration).
+    # The cached result is only reusable if it was generated with the SAME
+    # max_chars/sentences — otherwise every slider change would silently
+    # keep returning the first-ever summary.
+    if not force_refresh:
+        cached = db.query(NLPResult).filter(
+            NLPResult.document_id == doc_id,
+            NLPResult.task == "summary",
+        ).first()
+        if cached:
+            cached_result = json.loads(cached.result_json)
+            if cached_result.get("max_chars_applied") == max_chars and cached_result.get("sentences_used_param", sentences) == sentences:
+                return cached_result
+
+    # 2. Not cached (or force_refresh) → compute
     doc = db.query(Document).filter(Document.id == doc_id).first()
     if not doc:               raise HTTPException(404, "Document introuvable")
     if doc.status == "pending": raise HTTPException(202, "Document en cours de traitement")
@@ -579,7 +640,31 @@ def get_document_summary(
         paragraph += "."
     result["summary"] = paragraph
 
-    return {"doc_id": doc_id, "filename": doc.filename, "doc_type": analysis.doc_type, **result}
+    result = {"doc_id": doc_id, "filename": doc.filename, "doc_type": analysis.doc_type, **result}
+    result["sentences_used_param"] = sentences
+
+    # 3. Save to cache — overwrite any existing row for this doc (force_refresh case included)
+    existing = db.query(NLPResult).filter(
+        NLPResult.document_id == doc_id,
+        NLPResult.task == "summary",
+    ).first()
+    if existing:
+        existing.model_name  = "mT5_multilingual_XLSum"
+        existing.result_json = json.dumps(result, ensure_ascii=False)
+        existing.score       = None
+        existing.created_at  = datetime.utcnow()
+    else:
+        db.add(NLPResult(
+            document_id = doc_id,
+            task        = "summary",
+            model_name  = "mT5_multilingual_XLSum",
+            result_json = json.dumps(result, ensure_ascii=False),
+            score       = None,
+            created_at  = datetime.utcnow(),
+        ))
+    db.commit()
+
+    return result
 
 
 # ─── GET /documents/{id}/duplicates ──────────────────────────────────────────

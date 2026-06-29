@@ -5,8 +5,6 @@
 
 import React, { useState } from "react";
 import {
-  FileText,
-  Sparkles,
   Mail,
   Lock,
   Eye,
@@ -78,17 +76,18 @@ export default function Login({ onLogin }: LoginProps) {
       />
 
       {/* Branding header */}
-      <header className="mb-8 flex flex-col items-center text-center">
-        <div className="relative mb-4">
-          <div className="h-14 w-14 bg-[#4f46e5]/10 rounded-2xl flex items-center justify-center text-[#4f46e5]">
-            <FileText size={28} />
-          </div>
-          <span className="absolute -top-1 -right-1 bg-[#10b981] rounded-full p-0.5 text-white">
-            <Sparkles size={10} />
-          </span>
-        </div>
-        <h1 className="text-[#1a1c1e] text-2xl font-bold tracking-tight">DocIntelligence</h1>
-        <p className="text-[#44474f] text-sm mt-1">ENIAD Berkane — Plateforme IA Documentaire</p>
+      <header style={{ textAlign: "center", marginBottom: "24px" }}>
+        <img
+          src="/logo.png"
+          alt="ENIAD·IQ"
+          style={{ width: "80px", height: "80px", objectFit: "contain", margin: "0 auto" }}
+        />
+        <h1 style={{ fontSize: "24px", fontWeight: 700, color: "#131b2e", marginTop: "12px" }}>
+          ENIAD<span style={{ color: "#4f46e5" }}>·IQ</span>
+        </h1>
+        <p style={{ color: "#777587", fontSize: "14px" }}>
+          Intelligence Documentaire
+        </p>
       </header>
 
       {/* Login card */}

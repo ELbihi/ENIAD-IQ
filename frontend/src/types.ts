@@ -124,3 +124,15 @@ export interface AuthUser {
   role:  UserRole;
   token: string;
 }
+
+export interface Notification {
+  id:        string;
+  type:      "success" | "error" | "info";
+  title:     string;
+  message:   string;
+  doc_id?:   number;
+  filename?: string;
+  doc_type?: string;
+  timestamp: Date;
+  read:      boolean;
+}

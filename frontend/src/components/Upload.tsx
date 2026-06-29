@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { DocumentData } from "../types.js";
 import { uploadDocument, pollUntilDone, fetchNER } from "../services/api.js";
+import { useNotifications } from "../context/NotificationContext.js";
 
 interface UploadProps {
   onAnalysisComplete: (newDoc: DocumentData) => void;
@@ -33,6 +34,7 @@ export default function Upload({ onAnalysisComplete }: UploadProps) {
   const [analyzedResult, setAnalyzedResult] = useState<DocumentData | null>(null);
   const [dropFlash, setDropFlash] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const { addNotification } = useNotifications();
 
   const triggerFileBrowser = () => fileInputRef.current?.click();
 
@@ -107,8 +109,22 @@ export default function Upload({ onAnalysisComplete }: UploadProps) {
       setAnalysisProgress("done");
       setAnalyzedResult(doc);
       onAnalysisComplete(doc);
+      addNotification({
+        type: "success",
+        title: "Document traité",
+        message: `${doc.name} a été analysé avec succès.`,
+        doc_id: parseInt(doc.id, 10),
+        filename: doc.name,
+        doc_type: doc.documentType,
+      });
     } catch (err: any) {
       setApiError(err.message || "Impossible de joindre le serveur FastAPI.");
+      addNotification({
+        type: "error",
+        title: "Erreur de traitement",
+        message: `Impossible de traiter ${selectedFile.name}.`,
+        filename: selectedFile.name,
+      });
       setAnalysisProgress("idle");
     } finally {
       setIsAnalyzing(false);

@@ -205,7 +205,7 @@ DOC_TYPE_CONFIG = {
     "rapport_pfa_pfe":   {"max_new_tokens": 180, "min_new_tokens": 50},
     "autre":             {"max_new_tokens": 120, "min_new_tokens": 30},
 }
-DEFAULT_CONFIG = {"max_new_tokens": 120, "min_new_tokens": 30}
+DEFAULT_CONFIG = {"max_new_tokens": 120, "min_new_tokens": 20}   # Ayoub's resume_mt5.py defaults
 
 DOC_TYPE_PROMPTS = {
     "facture":          "Résume cette facture : montant, client, date.",
@@ -226,8 +226,17 @@ DOC_TYPE_PROMPTS = {
 
 
 def build_prompt(text: str, doc_type: str = "autre") -> str:
+    """Même mise en page multi-lignes que resume_mt5.py (Ayoub), mais doc_type-aware
+    via DOC_TYPE_PROMPTS au lieu d'une instruction générique fixe."""
     instruction = DOC_TYPE_PROMPTS.get(doc_type, "Résume ce document administratif en français.")
-    return f"{instruction}\n\nDocument:\n{text}\n\nRésumé:"
+    return f"""
+{instruction}
+
+Document:
+{text}
+
+Résumé:
+"""
 
 
 def _apply_max_chars(summary: str, max_chars: Optional[int]) -> str:
@@ -253,20 +262,32 @@ def _load_mt5():
     import torch
     from transformers import AutoTokenizer, AutoModelForSeq2SeqLM
 
-    _mt5_device    = "cuda" if torch.cuda.is_available() else "cpu"
+    # Même chargement que backend/summarize/resume_mt5.py (Ayoub)
     _mt5_tokenizer = AutoTokenizer.from_pretrained(MT5_MODEL_NAME)
-    _mt5_model     = AutoModelForSeq2SeqLM.from_pretrained(MT5_MODEL_NAME).to(_mt5_device)
+    _mt5_model     = AutoModelForSeq2SeqLM.from_pretrained(MT5_MODEL_NAME)
+    _mt5_device    = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    _mt5_model     = _mt5_model.to(_mt5_device)
     assert _mt5_tokenizer is not None and _mt5_model is not None
     return _mt5_tokenizer, _mt5_model, _mt5_device
 
 
-def _summarize_mt5(text: str, n_sentences: int = 3, doc_type: str = "autre") -> dict:
+def _summarize_mt5(text: str, n_sentences: int = 3, doc_type: str = "autre", max_chars: Optional[int] = None) -> dict:
     """Résumé abstractif via mT5. Lève une exception si le modèle échoue."""
     import torch
 
     tokenizer, model, device = _load_mt5()
     assert tokenizer is not None and model is not None
-    config = DOC_TYPE_CONFIG.get(doc_type, DEFAULT_CONFIG)
+
+    # Scale max_new_tokens based on max_chars — otherwise mT5's fixed per-doc-type
+    # token budget (e.g. 120) caps the summary well below whatever max_chars the
+    # user picked, so the slider had no visible effect.
+    if max_chars:
+        max_new_tokens = min(max(max_chars // 4, 30), 400)   # ~4 chars/token
+        min_new_tokens = min(max_chars // 8, max_new_tokens - 10)
+    else:
+        config = DOC_TYPE_CONFIG.get(doc_type, DEFAULT_CONFIG)
+        max_new_tokens = config["max_new_tokens"]
+        min_new_tokens = config["min_new_tokens"]
 
     cleaned   = clean_text(text[:20_000])
     sentences = split_sentences(cleaned)
@@ -282,9 +303,9 @@ def _summarize_mt5(text: str, n_sentences: int = 3, doc_type: str = "autre") -> 
     with torch.no_grad():
         outputs = model.generate(
             **inputs,
-            max_new_tokens=config["max_new_tokens"],
-            min_new_tokens=config["min_new_tokens"],
-            num_beams=2,
+            max_new_tokens=max_new_tokens,
+            min_new_tokens=min_new_tokens,
+            num_beams=6,
             repetition_penalty=2.0,
             length_penalty=1.2,
             early_stopping=True,
@@ -339,12 +360,13 @@ def summarize(
         return _empty(doc_type, max_chars)
 
     try:
-        result = _summarize_mt5(text, n_sentences=n_sentences, doc_type=doc_type)
+        result = _summarize_mt5(text, n_sentences=n_sentences, doc_type=doc_type, max_chars=max_chars)
     except Exception as e:
         print(f"mT5 failed: {e}, falling back to TextRank")
         result = _summarize_textrank(text, n_sentences=n_sentences)
 
     result["summary"] = _apply_max_chars(result["summary"], max_chars)
+    print(f"[summarize] max_chars={max_chars}, summary_len={len(result['summary'])}")
     result["doc_type"] = doc_type
     result["max_chars_applied"] = max_chars
     return result

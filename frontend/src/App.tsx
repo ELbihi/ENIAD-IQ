@@ -29,9 +29,12 @@ import Upload from "./components/Upload.js";
 import DocumentsList from "./components/DocumentsList.js";
 import DocumentDetail from "./components/DocumentDetail.js";
 import FoldersView from "./components/FoldersView.js";
+import SettingsPage from "./components/Settings.js";
+import NotificationPanel from "./components/NotificationPanel.js";
 import ChatWidget from "./components/ChatWidget.js";
+import { NotificationProvider, useNotifications } from "./context/NotificationContext.js";
 
-type NavPage = "dashboard" | "upload" | "documents" | "detail" | "admin" | "folders";
+type NavPage = "dashboard" | "upload" | "documents" | "detail" | "admin" | "folders" | "settings";
 
 export default function App() {
   // ── Auth ──────────────────────────────────────────────────────────────────
@@ -55,7 +58,11 @@ export default function App() {
 
   // ── Main app ──────────────────────────────────────────────────────────────
   const role: UserRole = getCurrentUser()?.role || "professor";
-  return <AppShell userEmail={userEmail} onLogout={handleLogout} role={role} />;
+  return (
+    <NotificationProvider>
+      <AppShell userEmail={userEmail} onLogout={handleLogout} role={role} />
+    </NotificationProvider>
+  );
 }
 
 function AppShell({ userEmail, onLogout, role }: { userEmail: string; onLogout: () => void; role: UserRole }) {
@@ -64,6 +71,8 @@ function AppShell({ userEmail, onLogout, role }: { userEmail: string; onLogout: 
   const [selectedDocId, setSelectedDocId] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [isLoadingDocs, setIsLoadingDocs] = useState(true);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const { unreadCount } = useNotifications();
 
   const fetchDocuments = async () => {
     try {
@@ -164,6 +173,8 @@ function AppShell({ userEmail, onLogout, role }: { userEmail: string; onLogout: 
             onViewDoc={handleViewDoc}
           />
         );
+      case "settings":
+        return <SettingsPage role={role} />;
       case "detail":
         return selectedDoc ? (
           <DocumentDetail 
@@ -232,8 +243,15 @@ function AppShell({ userEmail, onLogout, role }: { userEmail: string; onLogout: 
       
       {/* 1. Mobile Top Navigation header */}
       <top className="fixed top-0 left-0 w-full z-50 h-16 bg-white border-b border-slate-150 flex items-center justify-between px-4 lg:hidden">
-        <div className="flex items-center gap-2">
-          <span className="font-extrabold text-xl font-sans text-[#3525cd] tracking-tight">DocIntelligence</span>
+        <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+          <img
+            src="/logo.png"
+            alt="ENIAD·IQ"
+            style={{ width: "36px", height: "36px", objectFit: "contain" }}
+          />
+          <span style={{ fontWeight: 700, fontSize: "18px", color: "#131b2e" }}>
+            ENIAD<span style={{ color: "#4f46e5" }}>·IQ</span>
+          </span>
         </div>
         <div className="flex items-center gap-3">
           <button 
@@ -262,13 +280,17 @@ function AppShell({ userEmail, onLogout, role }: { userEmail: string; onLogout: 
         id="side-navigation-bar"
       >
         <div className="p-6 pb-2 hidden lg:block" id="sidebar-header-desktop">
-          <div className="flex items-center gap-3 p-1">
-            <div className="h-10 w-10 bg-[#3525cd]/10 rounded-xl flex items-center justify-center text-[#3525cd]">
-              <UploadCloud size={20} />
-            </div>
+          <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+            <img
+              src="/logo.png"
+              alt="ENIAD·IQ"
+              style={{ width: "68px", height: "68px", objectFit: "contain" }}
+            />
             <div>
-              <h2 className="text-lg font-extrabold text-[#111827] leading-none tracking-tight">DocIntelligence</h2>
-              <span className="text-xs font-semibold text-slate-400">Enterprise AI</span>
+              <span style={{ fontWeight: 700, fontSize: "18px", color: "#131b2e" }}>
+                ENIAD<span style={{ color: "#4f46e5" }}>·IQ</span>
+              </span>
+              <div className="text-xs font-semibold text-slate-400">Enterprise AI</div>
             </div>
           </div>
         </div>
@@ -371,15 +393,48 @@ function AppShell({ userEmail, onLogout, role }: { userEmail: string; onLogout: 
                 🔐 Administrateur
               </span>
             )}
-            <button className="p-2 text-slate-400 hover:text-slate-600 hover:bg-slate-50 rounded-lg transition-colors">
-              <Bell size={18} />
-            </button>
-            <button className="p-2 text-slate-400 hover:text-slate-600 hover:bg-slate-50 rounded-lg transition-colors">
+            <div style={{ position: "relative" }}>
+              <button
+                onClick={() => setNotifOpen((v) => !v)}
+                className="relative p-2 text-slate-400 hover:text-slate-600 hover:bg-slate-50 rounded-lg transition-colors"
+              >
+                <Bell size={18} />
+                {unreadCount > 0 && (
+                  <span
+                    style={{
+                      position: "absolute", top: -4, right: -4,
+                      background: "#ba1a1a", color: "white",
+                      borderRadius: "50%", width: 18, height: 18,
+                      fontSize: 11, fontWeight: 700,
+                      display: "flex", alignItems: "center", justifyContent: "center",
+                    }}
+                  >
+                    {unreadCount > 9 ? "9+" : unreadCount}
+                  </span>
+                )}
+              </button>
+              <AnimatePresence>
+                {notifOpen && (
+                  <>
+                    <div className="fixed inset-0 z-[1190]" onClick={() => setNotifOpen(false)} />
+                    <NotificationPanel
+                      onViewDoc={(id) => { handleViewDoc(id); }}
+                      onClose={() => setNotifOpen(false)}
+                    />
+                  </>
+                )}
+              </AnimatePresence>
+            </div>
+            <button
+              onClick={() => { setSelectedDocId(null); setActivePage("settings"); }}
+              className="p-2 rounded-lg hover:bg-slate-50 transition-colors"
+              style={{ color: activePage === "settings" ? "#4f46e5" : "#94a3b8" }}
+            >
               <Settings size={18} />
             </button>
             <div className="h-0.5 bg-[#eaedff] w-4 rotate-90" />
             <div className="flex items-center gap-2">
-              <p className="text-xs font-bold text-[#1e293b]">DocIntelligence Workspace</p>
+              <p className="text-xs font-bold text-[#1e293b]">ENIAD·IQ Workspace</p>
               <span className="text-[9px] font-extrabold uppercase bg-emerald-100 text-[#006c49] px-2 py-0.5 rounded-full">
                 Live
               </span>
